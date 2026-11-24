@@ -1,25 +1,38 @@
 package com.pekispace.pekifile
 
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.color.MaterialColors
 import java.io.File
+import kotlin.math.abs
 
 class FileAdapter(private val listener: Listener) : RecyclerView.Adapter<FileAdapter.VH>() {
 
     interface Listener {
         fun onItemClick(pos: Int)
         fun onItemSelectToggle(pos: Int)
+        fun onItemLongPress(pos: Int)
+        fun onItemDragStart(pos: Int, view: View)
     }
 
     var items: List<Entry> = emptyList()
         private set
     val selected = LinkedHashSet<String>()
     private var showPaths = false
+
+    /** Složka, nad kterou se zrovna drží přetahované položky. */
+    var dropKey: String? = null
+        set(v) {
+            if (field == v) return
+            field = v
+            notifyDataSetChanged()
+        }
 
     fun submit(list: List<Entry>, paths: Boolean) {
         items = list
@@ -63,9 +76,34 @@ class FileAdapter(private val listener: Listener) : RecyclerView.Adapter<FileAda
             val p = h.bindingAdapterPosition
             if (p != RecyclerView.NO_POSITION) listener.onItemClick(p)
         }
-        v.setOnLongClickListener {
+        // dlouhý stisk = výběr, a když se pak prst pohne, začne přetahování
+        val slop = ViewConfiguration.get(parent.context).scaledTouchSlop
+        var armed = false
+        var downX = 0f
+        var downY = 0f
+        v.setOnTouchListener { view, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = ev.x
+                    downY = ev.y
+                    armed = false
+                }
+                MotionEvent.ACTION_MOVE -> if (armed && (abs(ev.x - downX) > slop || abs(ev.y - downY) > slop)) {
+                    armed = false
+                    val p = h.bindingAdapterPosition
+                    if (p != RecyclerView.NO_POSITION) listener.onItemDragStart(p, view)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> armed = false
+            }
+            false
+        }
+        v.setOnLongClickListener { view ->
             val p = h.bindingAdapterPosition
-            if (p != RecyclerView.NO_POSITION) listener.onItemSelectToggle(p)
+            if (p != RecyclerView.NO_POSITION) {
+                listener.onItemLongPress(p)
+                armed = true
+                view.parent?.requestDisallowInterceptTouchEvent(true)
+            }
             true
         }
         h.icon.setOnClickListener {
@@ -89,6 +127,11 @@ class FileAdapter(private val listener: Listener) : RecyclerView.Adapter<FileAda
         }
         val sel = e.key in selected
         h.itemView.isActivated = sel
+        if (e.key == dropKey) {
+            h.itemView.setBackgroundColor(MaterialColors.getColor(h.itemView, com.google.android.material.R.attr.colorTertiaryContainer))
+        } else {
+            h.itemView.setBackgroundResource(R.drawable.item_bg)
+        }
         h.itemView.alpha = if (e.hidden) 0.6f else 1f
         if (sel) {
             Thumbs.showCheck(h.icon, MaterialColors.getColor(h.icon, androidx.appcompat.R.attr.colorPrimary))

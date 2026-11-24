@@ -25,8 +25,12 @@ Vlastní správce souborů pro Android, napsaný od nuly. Bez internetu (oprávn
 - prohlížeč obrázků: zoom prsty a dvojklepem, švihnutí na další, EXIF otočení, sdílení, mazání do koše
 - analýza složky: velikost a podíl každé položky
 
+## Verze 0.3
+- 7z a RAR (RAR4) – procházení i rozbalení (commons-compress + xz, junrar)
+- přetahování: dlouhý stisk a táhnout → do složky, do druhého panelu; z archivu se tím rozbaluje
+
 ## Plán
-- 7z / RAR
+- RAR5, zaheslované archivy
 - dávkové přejmenování
 - root režim
 

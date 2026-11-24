@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.os.StatFs
 import android.util.TypedValue
+import android.view.DragEvent
 import android.view.MotionEvent
 import android.view.View
 import android.widget.HorizontalScrollView
@@ -57,6 +58,7 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
                 return false
             }
         })
+        list.setOnDragListener { _, ev -> onDrag(ev) }
         header.setOnClickListener { act.setActive(this) }
         root.findViewById<View>(R.id.upBtn).setOnClickListener {
             act.setActive(this)
@@ -340,5 +342,68 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
         act.setActive(this)
         adapter.toggle(pos)
         act.onSelectionChanged(this)
+    }
+
+    override fun onItemLongPress(pos: Int) {
+        act.setActive(this)
+        val e = adapter.items.getOrNull(pos) ?: return
+        if (e.key !in adapter.selected) {
+            adapter.toggle(pos)
+            act.onSelectionChanged(this)
+        }
+    }
+
+    // ---------- přetahování ----------
+
+    override fun onItemDragStart(pos: Int, view: View) {
+        if (mode == Mode.TRASH) return
+        val entries = adapter.selectedEntries().ifEmpty { listOfNotNull(adapter.items.getOrNull(pos)) }
+        if (entries.isNotEmpty()) act.startDrag(this, entries, view)
+    }
+
+    /** Složka pod prstem, do které jde pustit (ne přetahovaná položka sama). */
+    private fun folderAt(x: Float, y: Float, payload: MainActivity.DragPayload): Entry? {
+        if (mode == Mode.ARCHIVE || mode == Mode.TRASH) return null
+        val child = list.findChildViewUnder(x, y) ?: return null
+        val e = adapter.items.getOrNull(list.getChildAdapterPosition(child)) ?: return null
+        if (!e.isDir || e.file == null) return null
+        if (payload.entries.any { it.key == e.key }) return null
+        return e
+    }
+
+    private fun highlight(on: Boolean) {
+        if (on) {
+            header.setBackgroundColor(MaterialColors.getColor(header, com.google.android.material.R.attr.colorTertiaryContainer))
+        } else {
+            setActive(act.active === this)
+        }
+    }
+
+    private fun onDrag(ev: DragEvent): Boolean {
+        val payload = ev.localState as? MainActivity.DragPayload ?: return false
+        when (ev.action) {
+            DragEvent.ACTION_DRAG_STARTED -> return true
+            DragEvent.ACTION_DRAG_ENTERED -> highlight(true)
+            DragEvent.ACTION_DRAG_LOCATION -> {
+                val edge = act.dp(56)
+                when {
+                    ev.y < edge -> list.scrollBy(0, -act.dp(16))
+                    ev.y > list.height - edge -> list.scrollBy(0, act.dp(16))
+                }
+                adapter.dropKey = folderAt(ev.x, ev.y, payload)?.key
+            }
+            DragEvent.ACTION_DRAG_EXITED, DragEvent.ACTION_DRAG_ENDED -> {
+                highlight(false)
+                adapter.dropKey = null
+            }
+            DragEvent.ACTION_DROP -> {
+                val target = folderAt(ev.x, ev.y, payload)?.file
+                    ?: if (mode == Mode.DIR) currentDir else null
+                highlight(false)
+                adapter.dropKey = null
+                if (target == null) act.toast("Sem pustit nejde") else act.onDrop(payload, target)
+            }
+        }
+        return true
     }
 }

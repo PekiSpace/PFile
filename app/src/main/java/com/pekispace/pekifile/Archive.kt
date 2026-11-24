@@ -11,19 +11,24 @@ import java.nio.charset.Charset
 import java.util.Locale
 import java.util.zip.GZIPInputStream
 import java.util.zip.ZipFile
+import com.github.junrar.Archive as RarArchive
+import com.github.junrar.exception.RarException
+import com.github.junrar.exception.UnsupportedRarV5Exception
+import org.apache.commons.compress.PasswordRequiredException
+import org.apache.commons.compress.archivers.sevenz.SevenZFile
 
 class ArchiveEntry(val path: String, val isDir: Boolean, val size: Long, val time: Long) {
     val name: String get() = path.substringAfterLast('/')
 }
 
-/** Čtení ZIP / TAR / TAR.GZ bez rozbalení a rozbalení vybraných položek. */
+/** Čtení ZIP / TAR / TAR.GZ / 7z / RAR bez rozbalení a rozbalení vybraných položek. */
 class Archive private constructor(
     val file: File,
     private val type: Type,
     private val charset: Charset,
     entries: List<ArchiveEntry>
 ) {
-    enum class Type { ZIP, TAR, TGZ }
+    enum class Type { ZIP, TAR, TGZ, SEVENZ, RAR }
 
     private val all: List<ArchiveEntry>
     private val children: Map<String, List<ArchiveEntry>>
@@ -90,6 +95,8 @@ class Archive private constructor(
             return when {
                 n.endsWith(".tar.gz") || n.endsWith(".tgz") -> Type.TGZ
                 n.endsWith(".tar") -> Type.TAR
+                n.endsWith(".7z") -> Type.SEVENZ
+                n.endsWith(".rar") -> Type.RAR
                 FileTypes.ext(n) in ZIPS -> Type.ZIP
                 else -> null
             }
@@ -117,19 +124,14 @@ class Archive private constructor(
             return Archive(f, type, cs, list)
         }
 
+        }
+
         /** Staré ZIPy z Windows mívají názvy v CP852, ne v UTF-8. */
         fun pickCharset(zip: File): Charset = try {
             ZipFile(zip, Charsets.UTF_8).use { zf -> zf.entries().toList() }
             Charsets.UTF_8
         } catch (e: IllegalArgumentException) {
             runCatching { Charset.forName("IBM852") }.getOrDefault(Charsets.ISO_8859_1)
-        }
-
-        private fun normalize(raw: String): String? {
-            var s = raw.replace('\\', '/')
-            while (s.startsWith("./")) s = s.substring(2)
-            s = s.trim('/')
-            return if (s.isEmpty() || s == ".") null else s
         }
 
         private fun scan(
@@ -139,11 +141,22 @@ class Archive private constructor(
             p: Progress,
             action: (String, Boolean, Long, Long, () -> InputStream) -> Unit
         ) {
+            when (type) {
+                Type.SEVENZ -> {
+                    scan7z(f, p, action)
+                    return
+                }
+                Type.RAR -> {
+                    scanRar(f, p, action)
+                    return
+                }
+                else -> Unit
+            }
             if (type == Type.ZIP) {
                 ZipFile(f, cs).use { zf ->
                     for (e in zf.entries().toList()) {
                         p.check()
-                        val path = normalize(e.name) ?: continue
+                        val path = normalizePath(e.name) ?: continue
                         action(path, e.isDirectory, maxOf(e.size, 0L), e.time) { zf.getInputStream(e) }
                     }
                 }
@@ -157,12 +170,59 @@ class Archive private constructor(
                     p.check()
                     val h = tr.next() ?: break
                     if (!h.isDir && !h.regular) continue
-                    val path = normalize(h.name) ?: continue
+                    val path = normalizePath(h.name) ?: continue
                     action(path, h.isDir, h.size, h.time) { tr.data() }
                 }
             }
         }
     }
+}
+
+private fun scan7z(f: File, p: Progress, action: (String, Boolean, Long, Long, () -> InputStream) -> Unit) {
+    try {
+        SevenZFile.builder().setFile(f).get().use { sz ->
+            val stream = object : InputStream() {
+                override fun read(): Int = sz.read()
+                override fun read(b: ByteArray, off: Int, len: Int): Int = sz.read(b, off, len)
+                override fun close() {}
+            }
+            while (true) {
+                p.check()
+                val e = sz.nextEntry ?: break
+                val path = normalizePath(e.name ?: Archive.baseName(f)) ?: continue
+                val time = if (e.hasLastModifiedDate) e.lastModifiedDate.time else 0L
+                action(path, e.isDirectory, e.size, time) { stream }
+            }
+        }
+    } catch (e: PasswordRequiredException) {
+        throw IOException("Archiv je zaheslovaný – to zatím neumím")
+    }
+}
+
+private fun scanRar(f: File, p: Progress, action: (String, Boolean, Long, Long, () -> InputStream) -> Unit) {
+    val ra = try {
+        RarArchive(f)
+    } catch (e: UnsupportedRarV5Exception) {
+        throw IOException("RAR5 zatím neumím, jen starší RAR4")
+    } catch (e: RarException) {
+        throw IOException("RAR nejde přečíst: ${e.message}")
+    }
+    ra.use { a ->
+        if (a.isEncrypted) throw IOException("Archiv je zaheslovaný – to zatím neumím")
+        for (fh in a.fileHeaders) {
+            p.check()
+            if (fh.isEncrypted) throw IOException("Archiv je zaheslovaný – to zatím neumím")
+            val path = normalizePath(fh.fileName) ?: continue
+            action(path, fh.isDirectory, fh.fullUnpackSize, fh.mTime?.time ?: 0L) { a.getInputStream(fh) }
+        }
+    }
+}
+
+internal fun normalizePath(raw: String): String? {
+    var s = raw.replace('\\', '/')
+    while (s.startsWith("./")) s = s.substring(2)
+    s = s.trim('/')
+    return if (s.isEmpty() || s == ".") null else s
 }
 
 /** Minimální čtečka TARu: ustar, GNU dlouhá jména, PAX hlavičky. */

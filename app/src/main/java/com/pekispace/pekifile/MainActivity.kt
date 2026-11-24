@@ -2,10 +2,14 @@ package com.pekispace.pekifile
 
 import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.DialogInterface
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -388,6 +392,55 @@ class MainActivity : AppCompatActivity() {
             R.id.sel_bookmark -> addBookmark(files[0])
             R.id.sel_props -> properties(files)
         }
+    }
+
+    // ---------- přetahování ----------
+
+    class DragPayload(val source: FilePane, val entries: List<Entry>)
+
+    /** Stín přetahované položky, při víc položkách s počtem v kolečku. */
+    private class CountShadow(v: View, private val count: Int) : View.DragShadowBuilder(v) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val density = v.resources.displayMetrics.density
+
+        override fun onDrawShadow(canvas: Canvas) {
+            super.onDrawShadow(canvas)
+            if (count < 2) return
+            val r = 13f * density
+            val cx = canvas.width - r - 4f * density
+            val cy = r + 4f * density
+            paint.color = 0xFF1E88E5.toInt()
+            canvas.drawCircle(cx, cy, r, paint)
+            paint.color = Color.WHITE
+            paint.textSize = r
+            paint.textAlign = Paint.Align.CENTER
+            canvas.drawText(count.toString(), cx, cy + r / 3f, paint)
+        }
+    }
+
+    fun startDrag(pane: FilePane, entries: List<Entry>, v: View) {
+        val clip = ClipData.newPlainText("PekiFile", entries.joinToString("\n") { it.file?.path ?: it.name })
+        v.startDragAndDrop(clip, CountShadow(v, entries.size), DragPayload(pane, entries), 0)
+    }
+
+    fun onDrop(payload: DragPayload, dest: File) {
+        val src = payload.source
+        val entries = payload.entries
+        actionMode?.finish()
+        if (src.mode == FilePane.Mode.ARCHIVE) {
+            extractFromArchive(src, entries, dest)
+            return
+        }
+        val files = entries.mapNotNull { it.file }
+        if (files.isEmpty() || files.any { it.path == dest.path }) return
+        if (files.all { it.parentFile?.path == dest.path }) return
+        MaterialAlertDialogBuilder(this)
+            .setTitle("${Fmt.items(files.size)} → „${dest.name.ifEmpty { "/" }}“")
+            .setItems(arrayOf<CharSequence>("Přesunout", "Kopírovat")) { _, w ->
+                transfer(files, dest, move = w == 0)
+            }
+            .setNegativeButton("Zrušit", null)
+            .show()
     }
 
     // ---------- schránka ----------

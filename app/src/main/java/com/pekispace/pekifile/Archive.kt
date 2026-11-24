@@ -124,8 +124,6 @@ class Archive private constructor(
             return Archive(f, type, cs, list)
         }
 
-        }
-
         /** Staré ZIPy z Windows mívají názvy v CP852, ne v UTF-8. */
         fun pickCharset(zip: File): Charset = try {
             ZipFile(zip, Charsets.UTF_8).use { zf -> zf.entries().toList() }

@@ -20,6 +20,8 @@
     <item android:id="@+id/action_hidden" android:checkable="true" android:title="Skryté soubory" />
     <item android:id="@+id/action_refresh" android:title="Obnovit" />
     <item android:id="@+id/action_bookmark" android:title="Přidat do záložek" />
+    <item android:id="@+id/action_analyze" android:title="Analýza složky" />
     <item android:id="@+id/action_largest" android:title="Největší soubory" />
+    <item android:id="@+id/action_trash" android:title="Koš" />
     <item android:id="@+id/action_about" android:title="O aplikaci" />
 </menu>

@@ -3,7 +3,6 @@ package com.pekispace.pekifile
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.media.ThumbnailUtils
 import android.os.Handler
@@ -57,43 +56,35 @@ object Thumbs {
     }
 
     fun bind(iv: ImageView, e: Entry) {
-        val path = e.file.path
+        val path = e.key
         iv.tag = path
         val (res, color) = iconFor(e.kind)
         setIcon(iv, res, color)
+        val file = e.file ?: return
         if (e.kind != Kind.IMAGE && e.kind != Kind.VIDEO && e.kind != Kind.APK) return
         val key = "$path:${e.modified}"
         cache.get(key)?.let { setBitmap(iv, it); return }
         val ctx = iv.context.applicationContext
         exec.execute {
             if (iv.tag != path) return@execute
-            val b = runCatching { make(ctx, e) }.getOrNull() ?: return@execute
+            val b = runCatching { make(ctx, e.kind, file.path) }.getOrNull() ?: return@execute
             cache.put(key, b)
             main.post { if (iv.tag == path) setBitmap(iv, b) }
         }
     }
 
     @Suppress("DEPRECATION")
-    private fun make(ctx: Context, e: Entry): Bitmap? {
-        val path = e.file.path
-        return when (e.kind) {
-            Kind.IMAGE -> {
-                val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(path, o)
-                if (o.outWidth <= 0 || o.outHeight <= 0) return null
-                var s = 1
-                while (o.outWidth / (s * 2) >= SIZE && o.outHeight / (s * 2) >= SIZE) s *= 2
-                BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = s })
-            }
-            Kind.VIDEO -> ThumbnailUtils.createVideoThumbnail(path, MediaStore.Images.Thumbnails.MINI_KIND)
-            Kind.APK -> {
-                val pm = ctx.packageManager
-                val ai = pm.getPackageArchiveInfo(path, 0)?.applicationInfo ?: return null
+    private fun make(ctx: Context, kind: Kind, path: String): Bitmap? = when (kind) {
+        Kind.IMAGE -> Bitmaps.decode(path, SIZE, cover = true)
+        Kind.VIDEO -> ThumbnailUtils.createVideoThumbnail(path, MediaStore.Images.Thumbnails.MINI_KIND)
+        Kind.APK -> {
+            val pm = ctx.packageManager
+            pm.getPackageArchiveInfo(path, 0)?.applicationInfo?.let { ai ->
                 ai.sourceDir = path
                 ai.publicSourceDir = path
                 ai.loadIcon(pm).toBitmap(96, 96)
             }
-            else -> null
         }
+        else -> null
     }
 }

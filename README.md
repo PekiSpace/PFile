@@ -18,11 +18,15 @@ Vlastní správce souborů pro Android, napsaný od nuly. Bez internetu (oprávn
 - instalace APK, otevírání a sdílení přes FileProvider
 - boční panel: úložiště, SD karty, běžné složky, záložky
 
+## Verze 0.2
+- koš (`.pekitrash` na každém úložišti, obnovení na původní místo, po 30 dnech se maže samo)
+- procházení ZIP / JAR / APK / TAR / TAR.GZ bez rozbalení, rozbalení vybraných položek, otevření souboru z archivu
+- rozbalení `.gz`
+- prohlížeč obrázků: zoom prsty a dvojklepem, švihnutí na další, EXIF otočení, sdílení, mazání do koše
+- analýza složky: velikost a podíl každé položky
+
 ## Plán
-- prohlížení ZIP bez rozbalení, 7z / TAR / RAR
-- koš
-- vlastní prohlížeč obrázků
-- analýza úložiště (graf podle složek)
+- 7z / RAR
 - dávkové přejmenování
 - root režim
 

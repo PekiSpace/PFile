@@ -18,8 +18,11 @@ import java.io.File
 import java.text.Collator
 import java.util.Locale
 
-/** Jeden panel se seznamem souborů. Aktivita má dva. */
+/** Jeden panel se seznamem. Umí složku, výsledky hledání/analýzy, koš a obsah archivu. */
 class FilePane(private val act: MainActivity, val root: View) : FileAdapter.Listener {
+
+    enum class Mode { DIR, SEARCH, ANALYSIS, TRASH, ARCHIVE }
+
     private val header: View = root.findViewById(R.id.paneHeader)
     private val crumbs: LinearLayout = root.findViewById(R.id.crumbs)
     private val crumbScroll: HorizontalScrollView = root.findViewById(R.id.crumbScroll)
@@ -30,13 +33,17 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
     private val lm = LinearLayoutManager(act)
 
     val adapter = FileAdapter(this)
+
+    /** Složka panelu; v archivu je to složka, kde archiv leží. */
     var currentDir: File = File("/")
         private set
-
-    /** Nenull = zobrazuje se výsledek hledání / analýzy místo obsahu složky. */
-    var virtualTitle: String? = null
+    var mode = Mode.DIR
+        private set
+    var archive: Archive? = null
         private set
 
+    private var title: String? = null
+    private var arcDir = ""
     private val history = ArrayList<File>()
     private val scrollMemory = HashMap<String, Int>()
     private var token = 0
@@ -68,8 +75,17 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
         )
     }
 
+    // ---------- navigace ----------
+
+    private fun setDirMode() {
+        mode = Mode.DIR
+        title = null
+        archive = null
+        arcDir = ""
+    }
+
     fun navigate(dir: File) {
-        if (virtualTitle == null && dir.path == currentDir.path) {
+        if (mode == Mode.DIR && dir.path == currentDir.path) {
             refresh()
             return
         }
@@ -77,20 +93,26 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
         history.add(currentDir)
         if (history.size > 200) history.removeAt(0)
         currentDir = dir
-        virtualTitle = null
+        setDirMode()
         load(true)
     }
 
     fun up() {
-        val parent = currentDir.parentFile ?: return
-        virtualTitle = null
-        navigate(parent)
+        when (mode) {
+            Mode.DIR -> currentDir.parentFile?.let { navigate(it) }
+            Mode.ARCHIVE -> if (arcDir.isNotEmpty()) {
+                arcDir = arcDir.substringBeforeLast('/', "")
+                showArchiveDir(false)
+            } else {
+                leaveSpecial()
+            }
+            else -> leaveSpecial()
+        }
     }
 
     fun back(): Boolean {
-        if (virtualTitle != null) {
-            virtualTitle = null
-            load(true)
+        if (mode != Mode.DIR) {
+            up()
             return true
         }
         if (history.isEmpty()) return false
@@ -100,22 +122,35 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
         return true
     }
 
+    private fun leaveSpecial() {
+        setDirMode()
+        load(true)
+    }
+
     private fun rememberScroll() {
-        if (virtualTitle == null) scrollMemory[currentDir.path] = lm.findFirstVisibleItemPosition()
+        if (mode == Mode.DIR) scrollMemory[currentDir.path] = lm.findFirstVisibleItemPosition()
     }
 
     fun refresh() {
-        if (virtualTitle != null) {
-            val t = ++token
-            val files = adapter.items.map { it.file }
-            act.io.execute {
-                val e = files.filter { it.exists() }.map { Entry(it) }
-                act.main.post { if (t == token) adapter.submit(e, true) }
+        when (mode) {
+            Mode.DIR -> load(false)
+            Mode.ARCHIVE -> showArchiveDir(true)
+            else -> {
+                val t = ++token
+                val items = adapter.items
+                act.io.execute {
+                    val e = items.filter { it.file?.exists() == true }
+                    act.main.post {
+                        if (t != token) return@post
+                        adapter.submit(e, true)
+                        empty.visibility = if (e.isEmpty()) View.VISIBLE else View.GONE
+                    }
+                }
             }
-            return
         }
-        load(false)
     }
+
+    // ---------- obsah ----------
 
     fun load(restoreScroll: Boolean) {
         val t = ++token
@@ -127,7 +162,7 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
         act.io.execute {
             val entries = dir.listFiles()
                 ?.filter { hidden || !it.name.startsWith(".") }
-                ?.map { Entry(it) }
+                ?.map { Entry.of(it) }
                 ?.sortedWith(cmp)
             val space = runCatching { StatFs(dir.path).let { it.availableBytes to it.totalBytes } }.getOrNull()
             act.main.post {
@@ -145,23 +180,48 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
         }
     }
 
-    fun showVirtual(title: String, files: List<File>) {
+    /** Hledání, analýza, koš – seznam připravený předem. */
+    fun showVirtual(m: Mode, t: String, entries: List<Entry>, statusText: String) {
         rememberScroll()
-        val t = ++token
-        virtualTitle = title
+        token++
+        mode = m
+        title = t
+        archive = null
+        arcDir = ""
         loading.visibility = View.GONE
         updateCrumbs()
-        act.io.execute {
-            val e = files.map { Entry(it) }
-            act.main.post {
-                if (t != token) return@post
-                adapter.submit(e, true)
-                empty.visibility = if (e.isEmpty()) View.VISIBLE else View.GONE
-                empty.text = "Nic nenalezeno"
-                status.text = "${Fmt.items(e.size)} · zpět = návrat do složky"
-                lm.scrollToPosition(0)
-            }
+        adapter.submit(entries, true)
+        empty.visibility = if (entries.isEmpty()) View.VISIBLE else View.GONE
+        empty.text = if (m == Mode.TRASH) "Koš je prázdný" else "Nic nenalezeno"
+        status.text = statusText
+        lm.scrollToPosition(0)
+    }
+
+    fun showArchive(f: File, arc: Archive) {
+        rememberScroll()
+        val parent = f.parentFile
+        if (parent != null && parent.path != currentDir.path) {
+            if (mode == Mode.DIR) history.add(currentDir)
+            currentDir = parent
         }
+        mode = Mode.ARCHIVE
+        title = null
+        archive = arc
+        arcDir = ""
+        showArchiveDir(false)
+    }
+
+    private fun showArchiveDir(keepScroll: Boolean) {
+        val arc = archive ?: return
+        token++
+        loading.visibility = View.GONE
+        val entries = arc.list(arcDir).map { Entry.of(it) }.sortedWith(comparator())
+        adapter.submit(entries, false)
+        empty.visibility = if (entries.isEmpty()) View.VISIBLE else View.GONE
+        empty.text = "Prázdné"
+        status.text = "${Fmt.items(entries.size)} · archiv, souborů celkem ${arc.count}"
+        updateCrumbs()
+        if (!keepScroll) lm.scrollToPosition(0)
     }
 
     private fun comparator(): Comparator<Entry> {
@@ -177,14 +237,35 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
         return compareBy<Entry> { !it.isDir }.then(c)
     }
 
+    // ---------- drobečková navigace ----------
+
     private fun updateCrumbs() {
         crumbs.removeAllViews()
-        val vt = virtualTitle
-        if (vt != null) {
-            crumbs.addView(crumb(vt, null, true))
-            return
+        when (mode) {
+            Mode.DIR -> dirCrumbs()
+            Mode.ARCHIVE -> {
+                val parts = ArrayList<Pair<String, String>>()
+                parts.add((archive?.file?.name ?: "archiv") to "")
+                var acc = ""
+                arcDir.split('/').filter { it.isNotEmpty() }.forEach {
+                    acc = if (acc.isEmpty()) it else "$acc/$it"
+                    parts.add(it to acc)
+                }
+                parts.forEachIndexed { i, (label, d) ->
+                    if (i > 0) addSep()
+                    crumbs.addView(crumb(label, i == parts.lastIndex) {
+                        arcDir = d
+                        showArchiveDir(false)
+                    })
+                }
+            }
+            else -> crumbs.addView(crumb(title ?: "", true, null))
         }
-        val internal = act.internalRoot.path
+        crumbs.doOnNextLayout { crumbScroll.scrollTo(it.width, 0) }
+    }
+
+    private fun dirCrumbs() {
+        val internal = Storage.internal.path
         val path = currentDir.path
         val parts = ArrayList<Pair<String, File>>()
         var acc: String
@@ -203,37 +284,56 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
             parts.add(it to File(acc))
         }
         parts.forEachIndexed { i, (name, f) ->
-            if (i > 0) crumbs.addView(TextView(act).apply { text = "›"; alpha = 0.5f })
-            crumbs.addView(crumb(name, f, i == parts.lastIndex))
+            if (i > 0) addSep()
+            crumbs.addView(crumb(name, i == parts.lastIndex) { navigate(f) })
         }
-        crumbs.doOnNextLayout { crumbScroll.scrollTo(it.width, 0) }
     }
 
-    private fun crumb(label: String, target: File?, last: Boolean): TextView = TextView(act).apply {
+    private fun addSep() {
+        crumbs.addView(TextView(act).apply {
+            text = "›"
+            alpha = 0.5f
+        })
+    }
+
+    private fun crumb(label: String, last: Boolean, onClick: (() -> Unit)?): TextView = TextView(act).apply {
         text = label
         val pad = act.dp(8)
         setPadding(pad, pad, pad, pad)
         textSize = 14f
         setTypeface(typeface, if (last) Typeface.BOLD else Typeface.NORMAL)
-        if (target != null) {
+        if (onClick != null) {
             val tv = TypedValue()
             act.theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
             setBackgroundResource(tv.resourceId)
             setOnClickListener {
                 act.setActive(this@FilePane)
-                navigate(target)
+                onClick()
             }
         }
     }
 
+    // ---------- klepnutí ----------
+
     override fun onItemClick(pos: Int) {
         act.setActive(this)
         val e = adapter.items.getOrNull(pos) ?: return
-        if (adapter.selected.isNotEmpty()) {
+        if (adapter.selected.isNotEmpty() || mode == Mode.TRASH) {
             onItemSelectToggle(pos)
             return
         }
-        if (e.isDir) navigate(e.file) else act.openFile(e.file)
+        val a = e.arc
+        if (a != null) {
+            if (a.isDir) {
+                arcDir = a.path
+                showArchiveDir(false)
+            } else {
+                act.viewArchiveEntry(this, a)
+            }
+            return
+        }
+        val f = e.file ?: return
+        if (e.isDir) navigate(f) else act.openFile(f, this)
     }
 
     override fun onItemSelectToggle(pos: Int) {

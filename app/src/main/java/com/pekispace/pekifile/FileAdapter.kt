@@ -24,14 +24,14 @@ class FileAdapter(private val listener: Listener) : RecyclerView.Adapter<FileAda
     fun submit(list: List<Entry>, paths: Boolean) {
         items = list
         showPaths = paths
-        val valid = list.mapTo(HashSet()) { it.file.path }
+        val valid = list.mapTo(HashSet()) { it.key }
         selected.retainAll(valid)
         notifyDataSetChanged()
     }
 
     fun toggle(pos: Int) {
-        val p = items.getOrNull(pos)?.file?.path ?: return
-        if (!selected.remove(p)) selected.add(p)
+        val k = items.getOrNull(pos)?.key ?: return
+        if (!selected.remove(k)) selected.add(k)
         notifyItemChanged(pos)
     }
 
@@ -42,11 +42,13 @@ class FileAdapter(private val listener: Listener) : RecyclerView.Adapter<FileAda
     }
 
     fun selectAll() {
-        items.forEach { selected.add(it.file.path) }
+        items.forEach { selected.add(it.key) }
         notifyDataSetChanged()
     }
 
-    fun selectedFiles(): List<File> = items.filter { it.file.path in selected }.map { it.file }
+    fun selectedEntries(): List<Entry> = items.filter { it.key in selected }
+
+    fun selectedFiles(): List<File> = selectedEntries().mapNotNull { it.file }
 
     class VH(v: View) : RecyclerView.ViewHolder(v) {
         val icon: ImageView = v.findViewById(R.id.icon)
@@ -76,13 +78,16 @@ class FileAdapter(private val listener: Listener) : RecyclerView.Adapter<FileAda
     override fun onBindViewHolder(h: VH, pos: Int) {
         val e = items[pos]
         h.name.text = e.name
+        val date = if (e.modified > 0) Fmt.date(e.modified) else ""
         h.info.text = when {
-            showPaths && e.isDir -> e.file.parent ?: ""
-            showPaths -> "${Fmt.size(e.size)} · ${e.file.parent}"
-            e.isDir -> Fmt.date(e.modified)
-            else -> "${Fmt.size(e.size)} · ${Fmt.date(e.modified)}"
+            e.note != null -> e.note
+            showPaths && e.isDir -> e.file?.parent ?: ""
+            showPaths -> "${Fmt.size(e.size)} · ${e.file?.parent ?: ""}"
+            e.isDir -> date
+            date.isEmpty() -> Fmt.size(e.size)
+            else -> "${Fmt.size(e.size)} · $date"
         }
-        val sel = e.file.path in selected
+        val sel = e.key in selected
         h.itemView.isActivated = sel
         h.itemView.alpha = if (e.hidden) 0.6f else 1f
         if (sel) {

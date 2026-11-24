@@ -40,6 +40,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.google.android.material.navigation.NavigationView
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -67,8 +68,6 @@ class MainActivity : AppCompatActivity() {
     private var loaded = false
     private var permDialog: AlertDialog? = null
     private val navTargets = HashMap<Int, File>()
-
-    val internalRoot: File get() = Environment.getExternalStorageDirectory()
 
     fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -103,6 +102,11 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.pasteCancel).setOnClickListener { setClip(emptyList(), false) }
         findViewById<View>(R.id.pasteHere).setOnClickListener { paste() }
 
+        bg.execute {
+            runCatching { FileOps.deleteRec(File(cacheDir, "arc"), null) }
+            runCatching { Trash.purgeOlderThan(Storage.roots(this), TRASH_DAYS * 24L * 3600 * 1000) }
+        }
+
         buildDrawer()
         nav.setNavigationItemSelectedListener {
             drawer.closeDrawer(GravityCompat.START)
@@ -122,7 +126,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startDir(path: String?): File =
-        path?.let { File(it) }?.takeIf { it.isDirectory } ?: internalRoot
+        path?.let { File(it) }?.takeIf { it.isDirectory } ?: Storage.internal
 
     override fun onResume() {
         super.onResume()
@@ -226,6 +230,8 @@ class MainActivity : AppCompatActivity() {
             R.id.action_refresh -> active.refresh()
             R.id.action_bookmark -> addBookmark(active.currentDir)
             R.id.action_largest -> findLargest()
+            R.id.action_analyze -> analyze()
+            R.id.action_trash -> showTrash()
             R.id.action_about -> about()
             R.id.action_sort -> return true
             else -> return super.onOptionsItemSelected(item)
@@ -297,19 +303,38 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
-            val files = selectionPane?.adapter?.selectedFiles() ?: return false
+            val pane = selectionPane ?: return false
+            val entries = pane.adapter.selectedEntries()
+            val files = entries.mapNotNull { it.file }
+            val inArchive = pane.mode == FilePane.Mode.ARCHIVE
+            val inTrash = pane.mode == FilePane.Mode.TRASH
+            val normal = !inArchive && !inTrash
             val one = files.size == 1
             val f = files.firstOrNull()
-            val allFiles = files.all { it.isFile }
-            menu.findItem(R.id.sel_rename).isVisible = one
-            menu.findItem(R.id.sel_open_with).isVisible = one && allFiles
-            menu.findItem(R.id.sel_open_text).isVisible = one && allFiles
-            menu.findItem(R.id.sel_bookmark).isVisible = one && f?.isDirectory == true
-            menu.findItem(R.id.sel_extract).isVisible =
-                one && f != null && FileTypes.ext(f.name) in setOf("zip", "jar", "apk", "aar")
-            menu.findItem(R.id.sel_decrypt).isVisible = files.all { it.name.endsWith(Crypto.EXT) }
-            menu.findItem(R.id.sel_encrypt).isVisible = allFiles && files.none { it.name.endsWith(Crypto.EXT) }
-            menu.findItem(R.id.sel_share).isVisible = allFiles
+            val allFiles = files.isNotEmpty() && files.all { it.isFile }
+            fun show(id: Int, v: Boolean) {
+                menu.findItem(id).isVisible = v
+            }
+            show(R.id.sel_copy, normal)
+            show(R.id.sel_cut, normal)
+            show(R.id.sel_delete, normal)
+            show(R.id.sel_rename, normal && one)
+            show(R.id.sel_copy_other, normal)
+            show(R.id.sel_move_other, normal)
+            show(R.id.sel_share, normal && allFiles)
+            show(R.id.sel_open_with, normal && one && allFiles)
+            show(R.id.sel_open_text, normal && one && allFiles)
+            show(R.id.sel_zip, normal)
+            show(R.id.sel_extract, normal && one && f != null && (Archive.typeOf(f) != null || f.name.endsWith(".gz", true)))
+            show(R.id.sel_browse, normal && one && f != null && Archive.typeOf(f) != null)
+            show(R.id.sel_encrypt, normal && allFiles && files.none { it.name.endsWith(Crypto.EXT) })
+            show(R.id.sel_decrypt, normal && files.isNotEmpty() && files.all { it.name.endsWith(Crypto.EXT) })
+            show(R.id.sel_bookmark, normal && one && f?.isDirectory == true)
+            show(R.id.sel_props, normal)
+            show(R.id.arc_extract_here, inArchive)
+            show(R.id.arc_extract_other, inArchive)
+            show(R.id.trash_restore, inTrash)
+            show(R.id.trash_purge, inTrash)
             return true
         }
 
@@ -320,9 +345,9 @@ class MainActivity : AppCompatActivity() {
                 onSelectionChanged(pane)
                 return true
             }
-            val files = pane.adapter.selectedFiles()
+            val entries = pane.adapter.selectedEntries()
             mode.finish()
-            doAction(item.itemId, pane, files)
+            doAction(item.itemId, pane, entries)
             return true
         }
 
@@ -333,7 +358,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun doAction(id: Int, pane: FilePane, files: List<File>) {
+    private fun doAction(id: Int, pane: FilePane, entries: List<Entry>) {
+        if (entries.isEmpty()) return
+        val files = entries.mapNotNull { it.file }
+        when (id) {
+            R.id.arc_extract_here -> extractFromArchive(pane, entries, pane.currentDir)
+            R.id.arc_extract_other -> extractFromArchive(pane, entries, other(pane).currentDir)
+            R.id.trash_restore -> runTask("Obnovování", { p -> Trash.restore(files, p) }) { failed ->
+                toast(if (failed > 0) "Nepodařilo se obnovit: $failed" else "Obnoveno")
+            }
+            R.id.trash_purge -> confirmPurge(files)
+        }
         if (files.isEmpty()) return
         when (id) {
             R.id.sel_copy -> setClip(files, false)
@@ -343,6 +378,7 @@ class MainActivity : AppCompatActivity() {
             R.id.sel_share -> share(files)
             R.id.sel_zip -> zipDialog(files)
             R.id.sel_extract -> extract(files[0])
+            R.id.sel_browse -> browseArchive(pane, files[0])
             R.id.sel_encrypt -> passwordDialog(files, encrypt = true)
             R.id.sel_decrypt -> passwordDialog(files, encrypt = false)
             R.id.sel_copy_other -> transfer(files, other(pane).currentDir, move = false)
@@ -364,6 +400,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun paste() {
+        if (active.mode != FilePane.Mode.DIR) {
+            toast("Vkládat jde jen do složky")
+            return
+        }
         val files = clip.filter { it.exists() }
         if (files.isEmpty()) {
             setClip(emptyList(), false)
@@ -468,6 +508,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showCreateMenu(anchor: View) {
+        if (active.mode != FilePane.Mode.DIR) {
+            toast("Tady nejde nic vytvořit")
+            return
+        }
         val dir = active.currentDir
         PopupMenu(this, anchor).apply {
             menu.add(0, 1, 0, "Nová složka")
@@ -515,19 +559,68 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun confirmDelete(files: List<File>) {
+        val cb = CheckBox(this).apply { text = "Smazat trvale (bez koše)" }
+        val box = FrameLayout(this).apply {
+            setPadding(dp(20), dp(8), dp(24), 0)
+            addView(cb)
+        }
         MaterialAlertDialogBuilder(this)
             .setTitle("Smazat?")
-            .setMessage(
-                if (files.size == 1) "„${files[0].name}“ se trvale smaže."
-                else "${Fmt.items(files.size)} se trvale smaže."
-            )
+            .setMessage(if (files.size == 1) "„${files[0].name}“" else Fmt.items(files.size))
+            .setView(box)
             .setPositiveButton("Smazat") { _, _ ->
-                runTask("Mazání", { p -> FileOps.deleteAll(files, p) }) { failed ->
+                if (cb.isChecked) {
+                    runTask("Mazání", { p -> FileOps.deleteAll(files, p) }) { failed ->
+                        toast(if (failed > 0) "Nepodařilo se smazat: $failed" else "Smazáno")
+                    }
+                } else {
+                    val roots = Storage.roots(this)
+                    runTask("Do koše", { p -> Trash.move(files, roots, p) }) { failed ->
+                        toast(if (failed > 0) "Do koše nešlo: $failed – zkus smazat trvale" else "V koši")
+                    }
+                }
+            }
+            .setNegativeButton("Zrušit", null)
+            .show()
+    }
+
+    private fun confirmPurge(files: List<File>) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Smazat trvale?")
+            .setMessage(Fmt.items(files.size))
+            .setPositiveButton("Smazat") { _, _ ->
+                runTask("Mazání", { p -> Trash.purge(files, p) }) { failed ->
                     toast(if (failed > 0) "Nepodařilo se smazat: $failed" else "Smazáno")
                 }
             }
             .setNegativeButton("Zrušit", null)
             .show()
+    }
+
+    private fun emptyTrash() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Vysypat koš?")
+            .setMessage("Všechno v koši se trvale smaže.")
+            .setPositiveButton("Vysypat") { _, _ ->
+                val roots = Storage.roots(this)
+                runTask("Vysypávám koš", { p -> Trash.empty(roots, p) }) { n -> toast("Smazáno: ${Fmt.items(n)}") }
+            }
+            .setNegativeButton("Zrušit", null)
+            .show()
+    }
+
+    private fun showTrash() {
+        val pane = active
+        val roots = Storage.roots(this)
+        runTask("Koš", { _ ->
+            Trash.list(roots).map {
+                val from = File(it.origin).parent ?: "?"
+                val what = if (it.file.isDirectory) "složka" else Fmt.size(it.file.length())
+                Entry.of(it.file, note = "$what · z $from")
+            }
+        }) { entries ->
+            pane.showVirtual(FilePane.Mode.TRASH, "Koš", entries, "${Fmt.items(entries.size)} · po $TRASH_DAYS dnech se maže samo")
+        }
     }
 
     private fun zipDialog(files: List<File>) {
@@ -551,8 +644,25 @@ class MainActivity : AppCompatActivity() {
 
     private fun extract(f: File) {
         val dest = f.parentFile ?: return
-        runTask("Rozbalování", { p -> FileOps.unzip(f, dest, p) }) { target ->
-            toast("Rozbaleno do „${target.name}“")
+        runTask("Rozbalování", { p -> FileOps.extractArchive(f, dest, p) }) { target ->
+            toast("Rozbaleno: „${target.name}“")
+        }
+    }
+
+    private fun browseArchive(pane: FilePane, f: File) {
+        runTask("Načítám archiv", { p -> Archive.open(f, p) }) { arc -> pane.showArchive(f, arc) }
+    }
+
+    fun viewArchiveEntry(pane: FilePane, e: ArchiveEntry) {
+        val arc = pane.archive ?: return
+        runTask("Otevírám", { p -> arc.extractOne(e, cacheDir, p) }) { f -> openFile(f, null) }
+    }
+
+    private fun extractFromArchive(pane: FilePane, entries: List<Entry>, dest: File) {
+        val arc = pane.archive ?: return
+        val sel = entries.mapNotNull { it.arc }
+        runTask("Rozbalování", { p -> arc.extract(sel, dest, p) }) { n ->
+            toast("Rozbaleno: ${Fmt.items(n)} do „${dest.name}“")
         }
     }
 
@@ -645,16 +755,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun uriFor(f: File): Uri = FileProvider.getUriForFile(this, "$packageName.files", f)
 
-    fun openFile(f: File) {
+    fun openFile(f: File, from: FilePane?) {
         val ext = FileTypes.ext(f.name)
         when {
             f.name.endsWith(Crypto.EXT) -> passwordDialog(listOf(f), encrypt = false)
-            ext == "zip" -> MaterialAlertDialogBuilder(this)
+            ext == "apk" -> openExternal(f, chooser = false)
+            Archive.typeOf(f) != null && from != null -> browseArchive(from, f)
+            ext == "gz" || Archive.typeOf(f) != null -> MaterialAlertDialogBuilder(this)
                 .setTitle(f.name)
                 .setItems(arrayOf<CharSequence>("Rozbalit sem", "Otevřít v jiné aplikaci")) { _, w ->
                     if (w == 0) extract(f) else openExternal(f, chooser = true)
                 }
                 .show()
+            FileTypes.kind(f.name, false) == Kind.IMAGE -> openViewer(f, from)
             ext in FileTypes.TEXT || (ext.isEmpty() && f.length() < 512 * 1024) -> openEditor(f)
             FileTypes.mime(f.name) == "*/*" -> MaterialAlertDialogBuilder(this)
                 .setTitle(f.name)
@@ -664,6 +777,28 @@ class MainActivity : AppCompatActivity() {
                 .show()
             else -> openExternal(f, chooser = false)
         }
+    }
+
+    private fun openViewer(f: File, from: FilePane?) {
+        var list = from?.adapter?.items
+            ?.filter { it.kind == Kind.IMAGE && it.file != null }
+            ?.map { it.file!!.path }
+            ?: emptyList()
+        var index = list.indexOf(f.path)
+        if (index < 0) {
+            list = listOf(f.path)
+            index = 0
+        } else if (list.size > 2000) {
+            // limit velikosti Intentu
+            val from0 = (index - 1000).coerceAtLeast(0)
+            list = list.subList(from0, (from0 + 2000).coerceAtMost(list.size))
+            index -= from0
+        }
+        startActivity(
+            Intent(this, ImageViewerActivity::class.java)
+                .putStringArrayListExtra(ImageViewerActivity.EXTRA_PATHS, ArrayList(list))
+                .putExtra(ImageViewerActivity.EXTRA_INDEX, index)
+        )
     }
 
     private fun openEditor(f: File) {
@@ -709,8 +844,9 @@ class MainActivity : AppCompatActivity() {
         val pane = active
         val root = pane.currentDir
         input("Hledat v „${root.name.ifEmpty { "/" }}“", "", false, "název, nebo maska *.jpg") { q ->
-            runTask("Hledání", { p -> FileOps.search(root, q, prefs.showHidden, p) }) { res ->
-                pane.showVirtual("„$q“ – ${res.size}", res)
+            val hidden = prefs.showHidden
+            runTask("Hledání", { p -> FileOps.search(root, q, hidden, p).map { Entry.of(it) } }) { res ->
+                pane.showVirtual(FilePane.Mode.SEARCH, "Hledání „$q“", res, "Nalezeno: ${Fmt.items(res.size)}")
             }
         }
     }
@@ -718,8 +854,35 @@ class MainActivity : AppCompatActivity() {
     private fun findLargest() {
         val pane = active
         val root = pane.currentDir
-        runTask("Hledám největší soubory", { p -> FileOps.largest(root, p) }) { res ->
-            pane.showVirtual("Největší v „${root.name.ifEmpty { "/" }}“", res)
+        runTask("Hledám největší soubory", { p -> FileOps.largest(root, p).map { Entry.of(it) } }) { res ->
+            pane.showVirtual(
+                FilePane.Mode.SEARCH,
+                "Největší v „${root.name.ifEmpty { "/" }}“",
+                res,
+                "Celkem ${Fmt.size(res.sumOf { it.size })}"
+            )
+        }
+    }
+
+    private fun analyze() {
+        val pane = active
+        val dir = pane.currentDir
+        val hidden = prefs.showHidden
+        runTask("Analýza složky", { p ->
+            val res = FileOps.analyze(dir, hidden, p)
+            val total = res.sumOf { it.second }
+            val entries = res.map { (f, size) ->
+                val pct = if (total > 0) size * 100.0 / total else 0.0
+                Entry.of(f, note = "${Fmt.size(size)} · ${String.format(Locale.getDefault(), "%.1f", pct)} %", size = size)
+            }
+            entries to total
+        }) { (entries, total) ->
+            pane.showVirtual(
+                FilePane.Mode.ANALYSIS,
+                "Analýza „${dir.name.ifEmpty { "/" }}“",
+                entries,
+                "Celkem ${Fmt.size(total)} · ${Fmt.items(entries.size)}"
+            )
         }
     }
 
@@ -760,16 +923,6 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun storageRoots(): List<File> {
-        val list = ArrayList<File>()
-        list.add(internalRoot)
-        getExternalFilesDirs(null).filterNotNull().forEach {
-            val f = File(it.path.substringBefore("/Android/data"))
-            if (list.none { x -> x.path == f.path }) list.add(f)
-        }
-        return list
-    }
-
     private fun buildDrawer() {
         val m = nav.menu
         m.clear()
@@ -782,7 +935,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val st = m.addSubMenu("Úložiště")
-        storageRoots().forEachIndexed { i, f ->
+        Storage.roots(this).forEachIndexed { i, f ->
             if (i == 0) add(st, "Interní úložiště", R.drawable.ic_phone, f)
             else add(st, "Karta ${f.name}", R.drawable.ic_sd, f)
         }
@@ -810,7 +963,10 @@ class MainActivity : AppCompatActivity() {
 
         val tools = m.addSubMenu("Nástroje")
         tools.add(0, NAV_SEARCH, 0, "Hledat").setIcon(R.drawable.ic_search)
+        tools.add(0, NAV_ANALYZE, 0, "Analýza složky").setIcon(R.drawable.ic_pie)
         tools.add(0, NAV_LARGEST, 0, "Největší soubory").setIcon(R.drawable.ic_pie)
+        tools.add(0, NAV_TRASH, 0, "Koš").setIcon(R.drawable.ic_delete)
+        tools.add(0, NAV_EMPTY_TRASH, 0, "Vysypat koš").setIcon(R.drawable.ic_delete)
         tools.add(0, NAV_ABOUT, 0, "O aplikaci").setIcon(R.drawable.ic_info)
     }
 
@@ -824,6 +980,9 @@ class MainActivity : AppCompatActivity() {
             NAV_DEL_BM -> removeBookmarks()
             NAV_SEARCH -> showSearch()
             NAV_LARGEST -> findLargest()
+            NAV_ANALYZE -> analyze()
+            NAV_TRASH -> showTrash()
+            NAV_EMPTY_TRASH -> emptyTrash()
             NAV_ABOUT -> about()
         }
     }
@@ -834,5 +993,9 @@ class MainActivity : AppCompatActivity() {
         private const val NAV_SEARCH = 3
         private const val NAV_LARGEST = 4
         private const val NAV_ABOUT = 5
+        private const val NAV_ANALYZE = 6
+        private const val NAV_TRASH = 7
+        private const val NAV_EMPTY_TRASH = 8
+        const val TRASH_DAYS = 30
     }
 }

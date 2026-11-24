@@ -8,13 +8,29 @@ import java.util.Locale
 
 enum class Kind { DIR, IMAGE, VIDEO, AUDIO, ARCHIVE, APK, TEXT, PDF, ENCRYPTED, OTHER }
 
-class Entry(val file: File) {
-    val name: String = file.name
-    val isDir: Boolean = file.isDirectory
-    val size: Long = if (isDir) 0L else file.length()
-    val modified: Long = file.lastModified()
+/** Položka seznamu: skutečný soubor, nebo položka uvnitř archivu. */
+class Entry(
+    val name: String,
+    val isDir: Boolean,
+    val size: Long,
+    val modified: Long,
+    val file: File?,
+    val arc: ArchiveEntry? = null,
+    /** Vlastní druhý řádek (analýza, koš). */
+    val note: String? = null
+) {
     val hidden: Boolean = name.startsWith(".")
     val kind: Kind = FileTypes.kind(name, isDir)
+    val key: String = file?.path ?: ("arc:" + (arc?.path ?: name))
+
+    companion object {
+        fun of(f: File, note: String? = null, size: Long? = null): Entry {
+            val dir = f.isDirectory
+            return Entry(f.name, dir, size ?: if (dir) 0L else f.length(), f.lastModified(), f, null, note)
+        }
+
+        fun of(a: ArchiveEntry) = Entry(a.name, a.isDir, a.size, a.time, null, a)
+    }
 }
 
 object FileTypes {

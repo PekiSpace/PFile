@@ -7,12 +7,11 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.nio.charset.Charset
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.PriorityQueue
 import java.util.zip.ZipEntry
-import java.util.zip.ZipFile
+import java.util.zip.GZIPInputStream
 import java.util.zip.ZipOutputStream
 
 object FileOps {
@@ -85,7 +84,7 @@ object FileOps {
         if (d == s || d.startsWith("$s/")) throw IOException("Složku „${src.name}“ nejde vložit do sebe sama")
     }
 
-    private fun pump(input: InputStream, out: OutputStream, label: String, p: Progress, c: Counter) {
+    fun pump(input: InputStream, out: OutputStream, label: String, p: Progress, c: Counter) {
         val buf = ByteArray(BUF)
         while (true) {
             val r = input.read(buf)
@@ -192,33 +191,14 @@ object FileOps {
         }
     }
 
-    /** Rozbalí do nové složky pojmenované podle archivu, vrátí ji. */
-    fun unzip(zip: File, destDir: File, p: Progress): File {
-        val cs = pickCharset(zip)
-        val target = uniqueTarget(destDir, zip.name.substringBeforeLast('.').ifEmpty { zip.name + "_" }, true)
+    /** Rozbalí celý archiv (ZIP, TAR, TAR.GZ) do nové složky, nebo .gz do souboru. Vrací výsledek. */
+    fun extractArchive(f: File, destDir: File, p: Progress): File {
+        if (Archive.typeOf(f) == null && f.name.endsWith(".gz", ignoreCase = true)) return gunzip(f, destDir, p)
+        val arc = Archive.open(f, p)
+        val target = uniqueTarget(destDir, Archive.baseName(f), true)
         if (!target.mkdirs()) throw IOException("Nejde vytvořit ${target.path}")
-        val rootPath = target.canonicalPath
         try {
-            ZipFile(zip, cs).use { zf ->
-                val entries = zf.entries().toList()
-                val c = Counter(entries.sumOf { maxOf(it.size, 0L) })
-                for (e in entries) {
-                    p.check()
-                    val out = File(target, e.name).canonicalFile
-                    if (out.path != rootPath && !out.path.startsWith("$rootPath/")) {
-                        throw IOException("Nebezpečná cesta v archivu: ${e.name}")
-                    }
-                    if (e.isDirectory) {
-                        out.mkdirs()
-                    } else {
-                        out.parentFile?.mkdirs()
-                        zf.getInputStream(e).use { input ->
-                            FileOutputStream(out).use { o -> pump(input, o, e.name, p, c) }
-                        }
-                        if (e.time > 0) out.setLastModified(e.time)
-                    }
-                }
-            }
+            arc.extract(arc.list(""), target, p)
         } catch (e: Exception) {
             if (e is CancelledException) deleteRec(target, null)
             throw e
@@ -226,12 +206,27 @@ object FileOps {
         return target
     }
 
-    /** Staré ZIPy z Windows mívají názvy v CP852, ne v UTF-8. */
-    private fun pickCharset(zip: File): Charset = try {
-        ZipFile(zip, Charsets.UTF_8).use { zf -> zf.entries().toList() }
-        Charsets.UTF_8
-    } catch (e: IllegalArgumentException) {
-        runCatching { Charset.forName("IBM852") }.getOrDefault(Charsets.ISO_8859_1)
+    private fun gunzip(f: File, destDir: File, p: Progress): File {
+        val out = uniqueTarget(destDir, f.name.dropLast(3).ifEmpty { "rozbaleno" }, false)
+        try {
+            GZIPInputStream(FileInputStream(f), BUF).use { input ->
+                FileOutputStream(out).use { o -> pump(input, o, f.name, p, Counter(0)) }
+            }
+        } catch (e: Exception) {
+            out.delete()
+            throw e
+        }
+        return out
+    }
+
+    /** Velikost každé položky ve složce (složky rekurzivně), od největší. */
+    fun analyze(dir: File, showHidden: Boolean, p: Progress): List<Pair<File, Long>> {
+        val kids = dir.listFiles()?.filter { showHidden || !it.name.startsWith(".") }
+            ?: throw IOException("Složku nejde přečíst")
+        return kids.map {
+            p.update("Měřím: ${it.name}", 0, 0)
+            it to (if (it.isDirectory && !isLink(it)) sizeOf(it, p) else it.length())
+        }.sortedByDescending { it.second }
     }
 
     fun search(root: File, query: String, showHidden: Boolean, p: Progress, limit: Int = 5000): List<File> {

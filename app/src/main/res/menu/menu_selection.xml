@@ -9,6 +9,13 @@
         android:title="Smazat" app:showAsAction="always" />
     <item android:id="@+id/sel_all" android:icon="@drawable/ic_select_all"
         android:title="Vybrat vše" app:showAsAction="ifRoom" />
+    <item android:id="@+id/arc_extract_here" android:icon="@drawable/ic_archive"
+        android:title="Rozbalit vedle archivu" app:showAsAction="ifRoom" />
+    <item android:id="@+id/arc_extract_other" android:title="Rozbalit do druhého panelu" />
+    <item android:id="@+id/trash_restore" android:icon="@drawable/ic_restore"
+        android:title="Obnovit" app:showAsAction="always" />
+    <item android:id="@+id/trash_purge" android:icon="@drawable/ic_delete"
+        android:title="Smazat trvale" app:showAsAction="always" />
     <item android:id="@+id/sel_rename" android:title="Přejmenovat" />
     <item android:id="@+id/sel_copy_other" android:title="Kopírovat do druhého panelu" />
     <item android:id="@+id/sel_move_other" android:title="Přesunout do druhého panelu" />
@@ -17,6 +24,7 @@
     <item android:id="@+id/sel_open_text" android:title="Otevřít jako text" />
     <item android:id="@+id/sel_zip" android:title="Zabalit do ZIP" />
     <item android:id="@+id/sel_extract" android:title="Rozbalit" />
+    <item android:id="@+id/sel_browse" android:title="Procházet archiv" />
     <item android:id="@+id/sel_encrypt" android:title="Zašifrovat" />
     <item android:id="@+id/sel_decrypt" android:title="Dešifrovat" />
     <item android:id="@+id/sel_bookmark" android:title="Přidat do záložek" />

@@ -167,8 +167,9 @@ class MainActivity : AppCompatActivity() {
     // ---------- panely ----------
 
     private fun applyLayout() {
-        val land = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val dual = prefs.dualPane
+        val land = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE ||
+                (dual && !prefs.stacked)
         panesBox.orientation = if (land) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         val mp = ViewGroup.LayoutParams.MATCH_PARENT
         for (p in panes) {
@@ -202,6 +203,8 @@ class MainActivity : AppCompatActivity() {
         menu.findItem(R.id.action_dual).isChecked = prefs.dualPane
         menu.findItem(R.id.action_hidden).isChecked = prefs.showHidden
         menu.findItem(R.id.action_grid).isChecked = prefs.grid
+        menu.findItem(R.id.action_stacked).isChecked = prefs.stacked
+        menu.findItem(R.id.action_stacked).isVisible = prefs.dualPane
         menu.findItem(R.id.sort_desc).isChecked = prefs.sortDesc
         menu.findItem(
             when (prefs.sortMode) {
@@ -229,6 +232,10 @@ class MainActivity : AppCompatActivity() {
             R.id.sort_desc -> {
                 prefs.sortDesc = !prefs.sortDesc
                 refreshAll()
+            }
+            R.id.action_stacked -> {
+                prefs.stacked = !prefs.stacked
+                applyLayout()
             }
             R.id.action_grid -> {
                 prefs.grid = !prefs.grid

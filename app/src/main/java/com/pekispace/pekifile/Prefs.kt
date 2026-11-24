@@ -22,6 +22,11 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("dual", false)
         set(v) = sp.edit().putBoolean("dual", v).apply()
 
+    /** Dva panely na výšku nad sebou místo vedle sebe. */
+    var stacked: Boolean
+        get() = sp.getBoolean("stacked", false)
+        set(v) = sp.edit().putBoolean("stacked", v).apply()
+
     var grid: Boolean
         get() = sp.getBoolean("grid", false)
         set(v) = sp.edit().putBoolean("grid", v).apply()

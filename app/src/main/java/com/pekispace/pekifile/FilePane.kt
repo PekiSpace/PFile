@@ -85,7 +85,7 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
         val cur = lm
         if (grid) {
             val w = if (list.width > 0) list.width else act.resources.displayMetrics.widthPixels
-            val span = (w / act.dp(100)).coerceAtLeast(3)
+            val span = (w / act.dp(96)).coerceAtLeast(2)
             if (cur is GridLayoutManager) {
                 if (cur.spanCount != span) cur.spanCount = span
             } else {

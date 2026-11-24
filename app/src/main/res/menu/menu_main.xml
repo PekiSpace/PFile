@@ -6,6 +6,7 @@
     <item android:id="@+id/action_switch" android:icon="@drawable/ic_columns"
         android:title="Přepnout panel" app:showAsAction="ifRoom" />
     <item android:id="@+id/action_dual" android:checkable="true" android:title="Dva panely" />
+    <item android:id="@+id/action_stacked" android:checkable="true" android:title="Panely nad sebou" />
     <item android:id="@+id/action_sort" android:title="Řazení">
         <menu>
             <group android:checkableBehavior="single">

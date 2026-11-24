@@ -17,7 +17,7 @@
         android:fontFamily="monospace"
         android:gravity="top|start"
         android:importantForAutofill="no"
-        android:inputType="textMultiLine|textNoSuggestions"
+        android:inputType="textMultiLine"
         android:padding="12dp"
         android:scrollbars="vertical|horizontal"
         android:textSize="14sp" />

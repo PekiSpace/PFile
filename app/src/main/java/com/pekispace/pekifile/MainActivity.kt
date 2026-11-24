@@ -38,6 +38,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.GravityCompat
+import androidx.core.widget.doAfterTextChanged
 import androidx.drawerlayout.widget.DrawerLayout
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -177,6 +178,7 @@ class MainActivity : AppCompatActivity() {
         }
         divider.layoutParams = LinearLayout.LayoutParams(if (land) dp(1) else mp, if (land) mp else dp(1))
         divider.visibility = if (dual) View.VISIBLE else View.GONE
+        for (p in panes) p.root.post { p.applyViewMode() }
     }
 
     fun setActive(p: FilePane) {
@@ -199,6 +201,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPrepareOptionsMenu(menu: Menu): Boolean {
         menu.findItem(R.id.action_dual).isChecked = prefs.dualPane
         menu.findItem(R.id.action_hidden).isChecked = prefs.showHidden
+        menu.findItem(R.id.action_grid).isChecked = prefs.grid
         menu.findItem(R.id.sort_desc).isChecked = prefs.sortDesc
         menu.findItem(
             when (prefs.sortMode) {
@@ -226,6 +229,10 @@ class MainActivity : AppCompatActivity() {
             R.id.sort_desc -> {
                 prefs.sortDesc = !prefs.sortDesc
                 refreshAll()
+            }
+            R.id.action_grid -> {
+                prefs.grid = !prefs.grid
+                panes.forEach { it.applyViewMode() }
             }
             R.id.action_hidden -> {
                 prefs.showHidden = !prefs.showHidden
@@ -323,6 +330,7 @@ class MainActivity : AppCompatActivity() {
             show(R.id.sel_cut, normal)
             show(R.id.sel_delete, normal)
             show(R.id.sel_rename, normal && one)
+            show(R.id.sel_batch_rename, normal && files.size > 1)
             show(R.id.sel_copy_other, normal)
             show(R.id.sel_move_other, normal)
             show(R.id.sel_share, normal && allFiles)
@@ -379,6 +387,7 @@ class MainActivity : AppCompatActivity() {
             R.id.sel_cut -> setClip(files, true)
             R.id.sel_delete -> confirmDelete(files)
             R.id.sel_rename -> rename(files[0])
+            R.id.sel_batch_rename -> batchRename(files)
             R.id.sel_share -> share(files)
             R.id.sel_zip -> zipDialog(files)
             R.id.sel_extract -> extract(files[0])
@@ -609,6 +618,35 @@ class MainActivity : AppCompatActivity() {
             } else f.renameTo(t)
             if (ok) refreshAll() else toast("Přejmenování selhalo")
         }
+    }
+
+    private fun batchRename(files: List<File>) {
+        val v = layoutInflater.inflate(R.layout.dialog_batch_rename, null)
+        val tpl = v.findViewById<EditText>(R.id.brTemplate)
+        val start = v.findViewById<EditText>(R.id.brStart)
+        val find = v.findViewById<EditText>(R.id.brFind)
+        val repl = v.findViewById<EditText>(R.id.brReplace)
+        val preview = v.findViewById<TextView>(R.id.brPreview)
+        fun plan() = BatchRename.plan(
+            files, tpl.text.toString(), find.text.toString(), repl.text.toString(),
+            start.text.toString().toIntOrNull() ?: 1
+        )
+        fun refresh() {
+            val pl = plan()
+            preview.text = pl.take(8).joinToString("\n") { "${it.first.name} → ${it.second}" } +
+                    if (pl.size > 8) "\n… a dalších ${pl.size - 8}" else ""
+        }
+        listOf(tpl, start, find, repl).forEach { it.doAfterTextChanged { refresh() } }
+        refresh()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Přejmenovat ${Fmt.items(files.size)}")
+            .setView(v)
+            .setPositiveButton("Přejmenovat") { _, _ ->
+                val pl = plan()
+                runTask("Přejmenování", { p -> BatchRename.apply(pl, p) }) { n -> toast("Přejmenováno: ${Fmt.items(n)}") }
+            }
+            .setNegativeButton("Zrušit", null)
+            .show()
     }
 
     private fun confirmDelete(files: List<File>) {

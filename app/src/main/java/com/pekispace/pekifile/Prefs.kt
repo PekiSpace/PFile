@@ -22,6 +22,10 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("dual", false)
         set(v) = sp.edit().putBoolean("dual", v).apply()
 
+    var grid: Boolean
+        get() = sp.getBoolean("grid", false)
+        set(v) = sp.edit().putBoolean("grid", v).apply()
+
     var wrap: Boolean
         get() = sp.getBoolean("wrap", true)
         set(v) = sp.edit().putBoolean("wrap", v).apply()

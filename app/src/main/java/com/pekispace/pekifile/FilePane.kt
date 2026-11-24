@@ -12,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.view.doOnNextLayout
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.color.MaterialColors
@@ -31,7 +32,7 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
     private val list: RecyclerView = root.findViewById(R.id.list)
     private val empty: TextView = root.findViewById(R.id.empty)
     private val loading: ProgressBar = root.findViewById(R.id.loading)
-    private val lm = LinearLayoutManager(act)
+    private var lm: LinearLayoutManager = LinearLayoutManager(act)
 
     val adapter = FileAdapter(this)
 
@@ -59,6 +60,7 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
             }
         })
         list.setOnDragListener { _, ev -> onDrag(ev) }
+        applyViewMode()
         header.setOnClickListener { act.setActive(this) }
         root.findViewById<View>(R.id.upBtn).setOnClickListener {
             act.setActive(this)
@@ -75,6 +77,30 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
             if (active) MaterialColors.getColor(header, com.google.android.material.R.attr.colorSecondaryContainer)
             else Color.TRANSPARENT
         )
+    }
+
+    /** Seznam / mřížka; počet sloupců podle šířky panelu. */
+    fun applyViewMode() {
+        val grid = act.prefs.grid
+        val cur = lm
+        if (grid) {
+            val w = if (list.width > 0) list.width else act.resources.displayMetrics.widthPixels
+            val span = (w / act.dp(100)).coerceAtLeast(3)
+            if (cur is GridLayoutManager) {
+                if (cur.spanCount != span) cur.spanCount = span
+            } else {
+                val first = cur.findFirstVisibleItemPosition()
+                lm = GridLayoutManager(act, span)
+                list.layoutManager = lm
+                if (first > 0) lm.scrollToPosition(first)
+            }
+        } else if (cur is GridLayoutManager) {
+            val first = cur.findFirstVisibleItemPosition()
+            lm = LinearLayoutManager(act)
+            list.layoutManager = lm
+            if (first > 0) lm.scrollToPosition(first)
+        }
+        adapter.grid = grid
     }
 
     // ---------- navigace ----------

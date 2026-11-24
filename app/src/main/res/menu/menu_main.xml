@@ -17,6 +17,7 @@
             <item android:id="@+id/sort_desc" android:checkable="true" android:title="Sestupně" />
         </menu>
     </item>
+    <item android:id="@+id/action_grid" android:checkable="true" android:title="Mřížka" />
     <item android:id="@+id/action_hidden" android:checkable="true" android:title="Skryté soubory" />
     <item android:id="@+id/action_refresh" android:title="Obnovit" />
     <item android:id="@+id/action_bookmark" android:title="Přidat do záložek" />

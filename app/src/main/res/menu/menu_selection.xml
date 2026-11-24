@@ -17,6 +17,7 @@
     <item android:id="@+id/trash_purge" android:icon="@drawable/ic_delete"
         android:title="Smazat trvale" app:showAsAction="always" />
     <item android:id="@+id/sel_rename" android:title="Přejmenovat" />
+    <item android:id="@+id/sel_batch_rename" android:title="Hromadně přejmenovat" />
     <item android:id="@+id/sel_copy_other" android:title="Kopírovat do druhého panelu" />
     <item android:id="@+id/sel_move_other" android:title="Přesunout do druhého panelu" />
     <item android:id="@+id/sel_share" android:title="Sdílet" />

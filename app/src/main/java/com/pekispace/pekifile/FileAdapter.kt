@@ -26,6 +26,13 @@ class FileAdapter(private val listener: Listener) : RecyclerView.Adapter<FileAda
     val selected = LinkedHashSet<String>()
     private var showPaths = false
 
+    var grid = false
+        set(v) {
+            if (field == v) return
+            field = v
+            notifyDataSetChanged()
+        }
+
     /** Složka, nad kterou se zrovna drží přetahované položky. */
     var dropKey: String? = null
         set(v) {
@@ -70,7 +77,8 @@ class FileAdapter(private val listener: Listener) : RecyclerView.Adapter<FileAda
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-        val v = LayoutInflater.from(parent.context).inflate(R.layout.item_file, parent, false)
+        val layout = if (viewType == 1) R.layout.item_grid else R.layout.item_file
+        val v = LayoutInflater.from(parent.context).inflate(layout, parent, false)
         val h = VH(v)
         v.setOnClickListener {
             val p = h.bindingAdapterPosition
@@ -118,6 +126,7 @@ class FileAdapter(private val listener: Listener) : RecyclerView.Adapter<FileAda
         h.name.text = e.name
         val date = if (e.modified > 0) Fmt.date(e.modified) else ""
         h.info.text = when {
+            grid -> if (e.isDir) "" else Fmt.size(e.size)
             e.note != null -> e.note
             showPaths && e.isDir -> e.file?.parent ?: ""
             showPaths -> "${Fmt.size(e.size)} · ${e.file?.parent ?: ""}"
@@ -139,6 +148,8 @@ class FileAdapter(private val listener: Listener) : RecyclerView.Adapter<FileAda
             Thumbs.bind(h.icon, e)
         }
     }
+
+    override fun getItemViewType(position: Int) = if (grid) 1 else 0
 
     override fun getItemCount() = items.size
 }

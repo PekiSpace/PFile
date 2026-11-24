@@ -15,8 +15,8 @@ import java.util.concurrent.Executors
 
 /** Ikony podle typu a náhledy obrázků, videí a APK (v paměti, nic se neukládá). */
 object Thumbs {
-    private const val SIZE = 128
-    private val cache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
+    private const val SIZE = 256
+    private val cache = object : LruCache<String, Bitmap>(32 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
     private val exec = Executors.newFixedThreadPool(2)
@@ -37,7 +37,9 @@ object Thumbs {
 
     private fun setIcon(iv: ImageView, res: Int, color: Int) {
         iv.scaleType = ImageView.ScaleType.FIT_CENTER
-        val pad = (iv.resources.displayMetrics.density * 4).toInt()
+        val d = iv.resources.displayMetrics.density
+        val big = (iv.layoutParams?.height ?: 0) > 60 * d
+        val pad = ((if (big) 22 else 4) * d).toInt()
         iv.setPadding(pad, pad, pad, pad)
         iv.setImageResource(res)
         iv.imageTintList = ColorStateList.valueOf(color)
@@ -73,9 +75,19 @@ object Thumbs {
         }
     }
 
+    /** Zmenší tak, aby kratší strana měla SIZE (šetří cache). */
+    private fun shrink(b: Bitmap): Bitmap {
+        val short = minOf(b.width, b.height)
+        if (short <= SIZE) return b
+        val k = SIZE.toFloat() / short
+        val r = Bitmap.createScaledBitmap(b, (b.width * k).toInt().coerceAtLeast(1), (b.height * k).toInt().coerceAtLeast(1), true)
+        if (r !== b) b.recycle()
+        return r
+    }
+
     @Suppress("DEPRECATION")
     private fun make(ctx: Context, kind: Kind, path: String): Bitmap? = when (kind) {
-        Kind.IMAGE -> Bitmaps.decode(path, SIZE, cover = true)
+        Kind.IMAGE -> Bitmaps.decode(path, SIZE, cover = true)?.let { shrink(it) }
         Kind.VIDEO -> ThumbnailUtils.createVideoThumbnail(path, MediaStore.Images.Thumbnails.MINI_KIND)
         Kind.APK -> {
             val pm = ctx.packageManager

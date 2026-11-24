@@ -45,6 +45,10 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
         private set
 
     private var title: String? = null
+    private var source: List<Entry> = emptyList()
+    private var sourcePaths = false
+    private var emptyText = ""
+    private var filter = ""
     private var arcDir = ""
     private val history = ArrayList<File>()
     private val scrollMemory = HashMap<String, Int>()
@@ -101,6 +105,41 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
             if (first > 0) lm.scrollToPosition(first)
         }
         adapter.grid = grid
+    }
+
+    // ---------- filtr ----------
+
+    /** Zobrazí seznam (přes aktuální filtr). */
+    private fun present(entries: List<Entry>, paths: Boolean, emptyMsg: String) {
+        source = entries
+        sourcePaths = paths
+        emptyText = emptyMsg
+        applyFilter()
+    }
+
+    fun setFilter(q: String) {
+        val f = q.trim()
+        if (f == filter) return
+        filter = f
+        applyFilter()
+    }
+
+    private fun applyFilter() {
+        val list = if (filter.isEmpty()) source else source.filter { it.name.contains(filter, ignoreCase = true) }
+        adapter.submit(list, sourcePaths)
+        empty.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
+        empty.text = if (filter.isNotEmpty() && source.isNotEmpty()) "Nic neodpovídá filtru" else emptyText
+    }
+
+    /** Při přechodu jinam se filtr ruší. */
+    private fun resetFilter() {
+        if (filter.isEmpty()) return
+        filter = ""
+        act.onPaneFilterReset(this)
+    }
+
+    fun updateArchive(a: Archive) {
+        if (mode == Mode.ARCHIVE) archive = a
     }
 
     // ---------- navigace ----------
@@ -165,13 +204,12 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
             Mode.ARCHIVE -> showArchiveDir(true)
             else -> {
                 val t = ++token
-                val items = adapter.items
+                val items = source
                 act.io.execute {
                     val e = items.filter { it.file?.exists() == true }
                     act.main.post {
                         if (t != token) return@post
-                        adapter.submit(e, true)
-                        empty.visibility = if (e.isEmpty()) View.VISIBLE else View.GONE
+                        present(e, true, emptyText)
                     }
                 }
             }
@@ -185,20 +223,19 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
         val dir = currentDir
         val hidden = act.prefs.showHidden
         val cmp = comparator()
+        if (restoreScroll) resetFilter()
         loading.visibility = View.VISIBLE
         updateCrumbs()
         act.io.execute {
             val entries = dir.listFiles()
-                ?.filter { hidden || !it.name.startsWith(".") }
+                ?.filter { (hidden || !it.name.startsWith(".")) && act.acceptFile(it) }
                 ?.map { Entry.of(it) }
                 ?.sortedWith(cmp)
             val space = runCatching { StatFs(dir.path).let { it.availableBytes to it.totalBytes } }.getOrNull()
             act.main.post {
                 if (t != token) return@post
                 loading.visibility = View.GONE
-                adapter.submit(entries ?: emptyList(), false)
-                empty.visibility = if (entries.isNullOrEmpty()) View.VISIBLE else View.GONE
-                empty.text = if (entries == null) "Složku nejde přečíst" else "Prázdná složka"
+                present(entries ?: emptyList(), false, if (entries == null) "Složku nejde přečíst" else "Prázdná složka")
                 status.text = buildString {
                     append(Fmt.items(entries?.size ?: 0))
                     if (space != null) append(" · volno ${Fmt.size(space.first)} z ${Fmt.size(space.second)}")
@@ -211,6 +248,7 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
     /** Hledání, analýza, koš – seznam připravený předem. */
     fun showVirtual(m: Mode, t: String, entries: List<Entry>, statusText: String) {
         rememberScroll()
+        resetFilter()
         token++
         mode = m
         title = t
@@ -218,9 +256,7 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
         arcDir = ""
         loading.visibility = View.GONE
         updateCrumbs()
-        adapter.submit(entries, true)
-        empty.visibility = if (entries.isEmpty()) View.VISIBLE else View.GONE
-        empty.text = if (m == Mode.TRASH) "Koš je prázdný" else "Nic nenalezeno"
+        present(entries, true, if (m == Mode.TRASH) "Koš je prázdný" else "Nic nenalezeno")
         status.text = statusText
         lm.scrollToPosition(0)
     }
@@ -241,12 +277,11 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
 
     private fun showArchiveDir(keepScroll: Boolean) {
         val arc = archive ?: return
+        if (!keepScroll) resetFilter()
         token++
         loading.visibility = View.GONE
         val entries = arc.list(arcDir).map { Entry.of(it) }.sortedWith(comparator())
-        adapter.submit(entries, false)
-        empty.visibility = if (entries.isEmpty()) View.VISIBLE else View.GONE
-        empty.text = "Prázdné"
+        present(entries, false, "Prázdné")
         status.text = "${Fmt.items(entries.size)} · archiv, souborů celkem ${arc.count}"
         updateCrumbs()
         if (!keepScroll) lm.scrollToPosition(0)

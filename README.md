@@ -33,8 +33,20 @@ Vlastní správce souborů pro Android, napsaný od nuly. Bez internetu (oprávn
 - hromadné přejmenování: šablona ({name}, {n}, {ext}, {date}), najít/nahradit, náhled, bezpečně i při prohození názvů
 - zobrazení v mřížce s většími náhledy
 
+## Verze 0.6
+- operace běží ve službě v popředí s průběhem v oznámení (tlačítko „Na pozadí“, zrušení z oznámení)
+- kolize jmen: Přepsat / Sloučit / Přeskočit / Ponechat obojí, volba pro všechny
+- lokální záznamy pádů a chyb (Nastavení → Záznamy chyb), nic se neodesílá
+- filtr v aktuální složce, výběr rozsahu
+- kategorie: obrázky, videa, hudba, dokumenty, APK, archivy, nedávné
+- výběr souborů pro jiné aplikace (GET_CONTENT / PICK, i víc najednou)
+- zástupce složky na plochu
+- ZIP a 7z s heslem (čtení), balení do ZIP (i s heslem AES-256), 7z, TAR.GZ, TAR
+- porovnání složek v panelech a jednosměrná synchronizace (přebývající do koše)
+- nastavení: motiv, startovní složka, návrhy klávesnice v editoru
+
 ## Plán
-- RAR5, zaheslované archivy
+- RAR5, RAR s heslem
 - root režim
 
 ## Build

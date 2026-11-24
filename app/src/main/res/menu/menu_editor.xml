@@ -4,4 +4,5 @@
     <item android:id="@+id/ed_save" android:icon="@drawable/ic_save"
         android:title="Uložit" app:showAsAction="ifRoom" />
     <item android:id="@+id/ed_wrap" android:checkable="true" android:title="Zalamovat řádky" />
+    <item android:id="@+id/ed_suggest" android:checkable="true" android:title="Návrhy klávesnice" />
 </menu>

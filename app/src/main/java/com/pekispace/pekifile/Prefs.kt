@@ -35,6 +35,28 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("wrap", true)
         set(v) = sp.edit().putBoolean("wrap", v).apply()
 
+    /** 0 podle systému, 1 světlý, 2 tmavý */
+    var theme: Int
+        get() = sp.getInt("theme", 0)
+        set(v) = sp.edit().putInt("theme", v).apply()
+
+    /** 0 poslední složka, 1 interní úložiště, 2 pevná složka [startPath] */
+    var startMode: Int
+        get() = sp.getInt("startMode", 0)
+        set(v) = sp.edit().putInt("startMode", v).apply()
+
+    var startPath: String?
+        get() = sp.getString("startPath", null)
+        set(v) = sp.edit().putString("startPath", v).apply()
+
+    var editorSuggestions: Boolean
+        get() = sp.getBoolean("editorSugg", true)
+        set(v) = sp.edit().putBoolean("editorSugg", v).apply()
+
+    var askedNotifications: Boolean
+        get() = sp.getBoolean("askedNotif", false)
+        set(v) = sp.edit().putBoolean("askedNotif", v).apply()
+
     var lastPath1: String?
         get() = sp.getString("path1", null)
         set(v) = sp.edit().putString("path1", v).apply()

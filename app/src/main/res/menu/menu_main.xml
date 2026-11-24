@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item android:id="@+id/action_filter" android:icon="@drawable/ic_filter"
+        android:title="Filtr" app:actionViewClass="androidx.appcompat.widget.SearchView"
+        app:showAsAction="ifRoom|collapseActionView" />
     <item android:id="@+id/action_search" android:icon="@drawable/ic_search"
         android:title="Hledat" app:showAsAction="ifRoom" />
     <item android:id="@+id/action_switch" android:icon="@drawable/ic_columns"
@@ -25,5 +28,8 @@
     <item android:id="@+id/action_analyze" android:title="Analýza složky" />
     <item android:id="@+id/action_largest" android:title="Největší soubory" />
     <item android:id="@+id/action_trash" android:title="Koš" />
+    <item android:id="@+id/action_compare" android:title="Porovnat panely" />
+    <item android:id="@+id/action_shortcut" android:title="Zástupce složky na plochu" />
+    <item android:id="@+id/action_settings" android:title="Nastavení" />
     <item android:id="@+id/action_about" android:title="O aplikaci" />
 </menu>

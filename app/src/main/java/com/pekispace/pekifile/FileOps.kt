@@ -1,6 +1,5 @@
 package com.pekispace.pekifile
 
-import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -10,11 +9,18 @@ import java.io.OutputStream
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.PriorityQueue
-import java.util.zip.ZipEntry
 import java.util.zip.GZIPInputStream
-import java.util.zip.ZipOutputStream
+
+enum class Resolution { OVERWRITE, SKIP, KEEP_BOTH }
+
+/** Co dělat, když cíl už existuje. U složek znamená OVERWRITE sloučení. */
+fun interface ConflictResolver {
+    fun resolve(target: File, srcIsDir: Boolean): Resolution
+}
 
 object FileOps {
+    val KEEP_BOTH_ALWAYS = ConflictResolver { _, _ -> Resolution.KEEP_BOTH }
+
     const val BUF = 256 * 1024
 
     class Counter(val total: Long) {
@@ -96,58 +102,109 @@ object FileOps {
         }
     }
 
-    fun copyAll(sources: List<File>, destDir: File, p: Progress): Int {
+    /** Kopie na stejné místo → vždy „Ponechat obojí“, jinak se zeptá [r]. Vrací cíl, nebo null = přeskočit. */
+    private fun resolveTarget(src: File, dir: File, r: ConflictResolver, p: Progress): File? {
+        val t = File(dir, src.name)
+        if (!t.exists()) return t
+        if (t.canonicalPath == src.canonicalPath) return uniqueTarget(dir, src.name, src.isDirectory)
+        return when (r.resolve(t, src.isDirectory)) {
+            Resolution.SKIP -> null
+            Resolution.KEEP_BOTH -> uniqueTarget(dir, src.name, src.isDirectory)
+            Resolution.OVERWRITE -> {
+                // složka do složky = sloučit, soubor přes soubor = přepsat, jiný typ = cíl pryč
+                if (src.isDirectory != t.isDirectory) deleteRec(t, p)
+                t
+            }
+        }
+    }
+
+    fun copyAll(sources: List<File>, destDir: File, p: Progress, r: ConflictResolver = KEEP_BOTH_ALWAYS): Int {
         p.update("Počítám velikost…", 0, 0, true)
         sources.forEach { checkNotInside(it, destDir) }
         val c = Counter(measure(sources, p))
         var n = 0
         for (src in sources) {
-            copyRec(src, uniqueTarget(destDir, src.name, src.isDirectory), p, c)
+            p.check()
+            val t = resolveTarget(src, destDir, r, p) ?: continue
+            copyRec(src, t, p, c, r)
             n++
         }
         return n
     }
 
-    private fun copyRec(src: File, target: File, p: Progress, c: Counter) {
+    private fun copyRec(src: File, target: File, p: Progress, c: Counter, r: ConflictResolver) {
         p.check()
         if (src.isDirectory && !isLink(src)) {
             if (!target.exists() && !target.mkdirs()) throw IOException("Nejde vytvořit ${target.path}")
-            src.listFiles()?.forEach { copyRec(it, File(target, it.name), p, c) }
-            target.setLastModified(src.lastModified())
-        } else {
-            try {
-                FileInputStream(src).use { input ->
-                    FileOutputStream(target).use { out -> pump(input, out, src.name, p, c) }
-                }
-            } catch (e: Exception) {
-                target.delete()
-                throw e
+            src.listFiles()?.forEach { child ->
+                val t = resolveTarget(child, target, r, p) ?: return@forEach
+                copyRec(child, t, p, c, r)
             }
             target.setLastModified(src.lastModified())
+        } else {
+            copyFile(src, target, p, c)
         }
     }
 
-    fun moveAll(sources: List<File>, destDir: File, p: Progress): Int {
+    /** Jeden soubor, cíl se přepíše; při chybě se nedokončený cíl smaže. */
+    fun copyFile(src: File, target: File, p: Progress, c: Counter) {
+        try {
+            FileInputStream(src).use { input ->
+                FileOutputStream(target).use { out -> pump(input, out, src.name, p, c) }
+            }
+        } catch (e: Exception) {
+            target.delete()
+            throw e
+        }
+        target.setLastModified(src.lastModified())
+    }
+
+    fun moveAll(sources: List<File>, destDir: File, p: Progress, r: ConflictResolver = KEEP_BOTH_ALWAYS): Int {
         val destPath = destDir.canonicalPath
         var n = 0
-        val slow = ArrayList<Pair<File, File>>()
         for (src in sources) {
             p.check()
             if (src.parentFile?.canonicalPath == destPath) continue
             checkNotInside(src, destDir)
-            val t = uniqueTarget(destDir, src.name, src.isDirectory)
-            if (src.renameTo(t)) n++ else slow.add(src to t)
-        }
-        if (slow.isNotEmpty()) {
-            // jiný oddíl (třeba SD karta) – kopie a smazání
-            val c = Counter(measure(slow.map { it.first }, p))
-            for ((s, t) in slow) {
-                copyRec(s, t, p, c)
-                deleteRec(s, p)
-                n++
-            }
+            if (moveOne(src, destDir, p, r)) n++
         }
         return n
+    }
+
+    /** false = přeskočeno. */
+    private fun moveOne(src: File, dir: File, p: Progress, r: ConflictResolver): Boolean {
+        val existing = File(dir, src.name)
+        if (existing.exists() && src.isDirectory && existing.isDirectory) {
+            when (r.resolve(existing, true)) {
+                Resolution.SKIP -> return false
+                Resolution.OVERWRITE -> {
+                    mergeMove(src, existing, p, r)
+                    return true
+                }
+                Resolution.KEEP_BOTH -> Unit
+            }
+            return moveTo(src, uniqueTarget(dir, src.name, true), p, r)
+        }
+        val t = resolveTarget(src, dir, r, p) ?: return false
+        return moveTo(src, t, p, r)
+    }
+
+    private fun moveTo(src: File, t: File, p: Progress, r: ConflictResolver): Boolean {
+        p.update("Přesouvám: ${src.name}", 0, 0)
+        if (src.renameTo(t)) return true
+        // jiný oddíl (třeba SD karta) – kopie a smazání
+        val c = Counter(measure(listOf(src), p))
+        copyRec(src, t, p, c, r)
+        deleteRec(src, p)
+        return true
+    }
+
+    private fun mergeMove(srcDir: File, dstDir: File, p: Progress, r: ConflictResolver) {
+        srcDir.listFiles()?.forEach { child ->
+            p.check()
+            moveOne(child, dstDir, p, r)
+        }
+        if (srcDir.list().isNullOrEmpty()) srcDir.delete()
     }
 
     /** Vrací počet položek, které se nepodařilo smazat. */
@@ -165,36 +222,10 @@ object FileOps {
         return (f.delete() || !f.exists()) && ok
     }
 
-    fun zip(sources: List<File>, out: File, p: Progress) {
-        p.update("Počítám velikost…", 0, 0, true)
-        val c = Counter(measure(sources, p))
-        try {
-            ZipOutputStream(BufferedOutputStream(FileOutputStream(out), BUF)).use { zos ->
-                for (s in sources) addToZip(zos, s, s.name, p, c)
-            }
-        } catch (e: Exception) {
-            out.delete()
-            throw e
-        }
-    }
-
-    private fun addToZip(zos: ZipOutputStream, f: File, name: String, p: Progress, c: Counter) {
-        p.check()
-        if (f.isDirectory) {
-            zos.putNextEntry(ZipEntry("$name/").apply { time = f.lastModified() })
-            zos.closeEntry()
-            if (!isLink(f)) f.listFiles()?.forEach { addToZip(zos, it, "$name/${it.name}", p, c) }
-        } else {
-            zos.putNextEntry(ZipEntry(name).apply { time = f.lastModified() })
-            FileInputStream(f).use { pump(it, zos, f.name, p, c) }
-            zos.closeEntry()
-        }
-    }
-
     /** Rozbalí celý archiv (ZIP, TAR, TAR.GZ) do nové složky, nebo .gz do souboru. Vrací výsledek. */
-    fun extractArchive(f: File, destDir: File, p: Progress): File {
+    fun extractArchive(f: File, destDir: File, p: Progress, password: CharArray? = null): File {
         if (Archive.typeOf(f) == null && f.name.endsWith(".gz", ignoreCase = true)) return gunzip(f, destDir, p)
-        val arc = Archive.open(f, p)
+        val arc = Archive.open(f, p, password)
         val target = uniqueTarget(destDir, Archive.baseName(f), true)
         if (!target.mkdirs()) throw IOException("Nejde vytvořit ${target.path}")
         try {

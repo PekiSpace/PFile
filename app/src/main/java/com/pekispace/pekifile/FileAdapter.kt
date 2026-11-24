@@ -66,6 +66,14 @@ class FileAdapter(private val listener: Listener) : RecyclerView.Adapter<FileAda
         notifyDataSetChanged()
     }
 
+    /** Doplní výběr o všechno mezi první a poslední vybranou položkou. */
+    fun selectRange() {
+        val idx = items.indices.filter { items[it].key in selected }
+        if (idx.size < 2) return
+        for (i in idx.first()..idx.last()) selected.add(items[i].key)
+        notifyDataSetChanged()
+    }
+
     fun selectedEntries(): List<Entry> = items.filter { it.key in selected }
 
     fun selectedFiles(): List<File> = selectedEntries().mapNotNull { it.file }

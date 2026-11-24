@@ -11,8 +11,8 @@ android {
         applicationId = "com.pekispace.pekifile"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "0.5"
+        versionCode = 6
+        versionName = "0.6"
     }
 
     // Jeden pevný klíč pro CoGo i GitHub Actions, aby šly verze instalovat přes sebe.
@@ -67,4 +67,6 @@ dependencies {
     implementation("org.apache.commons:commons-compress:1.27.1")
     implementation("org.tukaani:xz:1.10")
     implementation("com.github.junrar:junrar:7.5.5")
+    // ZIP s heslem (AES) – čtení i zápis
+    implementation("net.lingala.zip4j:zip4j:2.11.5")
 }

@@ -11,11 +11,15 @@ import java.nio.charset.Charset
 import java.util.Locale
 import java.util.zip.GZIPInputStream
 import java.util.zip.ZipFile
+import net.lingala.zip4j.exception.ZipException as Zip4jException
 import com.github.junrar.Archive as RarArchive
 import com.github.junrar.exception.RarException
 import com.github.junrar.exception.UnsupportedRarV5Exception
 import org.apache.commons.compress.PasswordRequiredException
 import org.apache.commons.compress.archivers.sevenz.SevenZFile
+
+/** Archiv chce heslo (nebo bylo špatné). */
+class PasswordNeededException(msg: String = "Archiv je zaheslovaný") : IOException(msg)
 
 class ArchiveEntry(val path: String, val isDir: Boolean, val size: Long, val time: Long) {
     val name: String get() = path.substringAfterLast('/')
@@ -26,7 +30,8 @@ class Archive private constructor(
     val file: File,
     private val type: Type,
     private val charset: Charset,
-    entries: List<ArchiveEntry>
+    entries: List<ArchiveEntry>,
+    private val password: CharArray? = null
 ) {
     enum class Type { ZIP, TAR, TGZ, SEVENZ, RAR }
 
@@ -52,17 +57,36 @@ class Archive private constructor(
 
     fun list(dir: String): List<ArchiveEntry> = children[dir] ?: emptyList()
 
+    /** Stejný archiv, jen s heslem pro čtení dat. */
+    fun withPassword(pw: CharArray) = Archive(file, type, charset, all, pw)
+
     /** Rozbalí vybrané položky (složky i s obsahem) do [dest]. Vrací počet souborů. */
-    fun extract(selected: List<ArchiveEntry>, dest: File, p: Progress): Int {
+    fun extract(
+        selected: List<ArchiveEntry>,
+        dest: File,
+        p: Progress,
+        r: ConflictResolver = FileOps.KEEP_BOTH_ALWAYS
+    ): Int {
         if (!dest.isDirectory && !dest.mkdirs()) throw IOException("Nejde vytvořit ${dest.path}")
         val tops = LinkedHashMap<String, File>()
-        for (s in selected) tops[s.path] = FileOps.uniqueTarget(dest, s.name, s.isDir)
+        for (s in selected) {
+            var t = File(dest, s.name)
+            if (t.exists()) {
+                when (r.resolve(t, s.isDir)) {
+                    Resolution.SKIP -> continue
+                    Resolution.KEEP_BOTH -> t = FileOps.uniqueTarget(dest, s.name, s.isDir)
+                    Resolution.OVERWRITE -> if (s.isDir != t.isDirectory) FileOps.deleteRec(t, p)
+                }
+            }
+            tops[s.path] = t
+        }
+        if (tops.isEmpty()) return 0
         fun topOf(path: String) = tops.keys.firstOrNull { path == it || path.startsWith("$it/") }
         val c = FileOps.Counter(all.filter { !it.isDir && topOf(it.path) != null }.sumOf { it.size })
         selected.filter { it.isDir }.forEach { tops.getValue(it.path).mkdirs() }
         val destRoot = dest.canonicalPath
         var n = 0
-        scan(file, type, charset, p) { path, isDir, _, time, open ->
+        scan(file, type, charset, password, p) { path, isDir, _, time, open ->
             val top = topOf(path) ?: return@scan
             val out = File(tops.getValue(top).path + path.removePrefix(top)).canonicalFile
             if (!out.path.startsWith("$destRoot/")) throw IOException("Nebezpečná cesta v archivu: $path")
@@ -113,15 +137,15 @@ class Archive private constructor(
             return b.ifEmpty { n + "_" }
         }
 
-        fun open(f: File, p: Progress): Archive {
+        fun open(f: File, p: Progress, password: CharArray? = null): Archive {
             val type = typeOf(f) ?: throw IOException("Tenhle typ archivu zatím neumím")
             val cs = if (type == Type.ZIP) pickCharset(f) else Charsets.UTF_8
             val list = ArrayList<ArchiveEntry>()
-            scan(f, type, cs, p) { path, isDir, size, time, _ ->
+            scan(f, type, cs, password, p) { path, isDir, size, time, _ ->
                 list.add(ArchiveEntry(path, isDir, size, time))
                 p.update("Načteno položek: ${list.size}", 0, 0)
             }
-            return Archive(f, type, cs, list)
+            return Archive(f, type, cs, list, password)
         }
 
         /** Staré ZIPy z Windows mívají názvy v CP852, ne v UTF-8. */
@@ -130,18 +154,21 @@ class Archive private constructor(
             Charsets.UTF_8
         } catch (e: IllegalArgumentException) {
             runCatching { Charset.forName("IBM852") }.getOrDefault(Charsets.ISO_8859_1)
+        } catch (e: Exception) {
+            Charsets.UTF_8
         }
 
         private fun scan(
             f: File,
             type: Type,
             cs: Charset,
+            password: CharArray?,
             p: Progress,
             action: (String, Boolean, Long, Long, () -> InputStream) -> Unit
         ) {
             when (type) {
                 Type.SEVENZ -> {
-                    scan7z(f, p, action)
+                    scan7z(f, password, p, action)
                     return
                 }
                 Type.RAR -> {
@@ -151,13 +178,7 @@ class Archive private constructor(
                 else -> Unit
             }
             if (type == Type.ZIP) {
-                ZipFile(f, cs).use { zf ->
-                    for (e in zf.entries().toList()) {
-                        p.check()
-                        val path = normalizePath(e.name) ?: continue
-                        action(path, e.isDirectory, maxOf(e.size, 0L), e.time) { zf.getInputStream(e) }
-                    }
-                }
+                scanZip(f, cs, password, p, action)
                 return
             }
             val raw = BufferedInputStream(FileInputStream(f), FileOps.BUF)
@@ -176,9 +197,44 @@ class Archive private constructor(
     }
 }
 
-private fun scan7z(f: File, p: Progress, action: (String, Boolean, Long, Long, () -> InputStream) -> Unit) {
+private fun scanZip(
+    f: File,
+    cs: Charset,
+    password: CharArray?,
+    p: Progress,
+    action: (String, Boolean, Long, Long, () -> InputStream) -> Unit
+) {
     try {
-        SevenZFile.builder().setFile(f).get().use { sz ->
+        net.lingala.zip4j.ZipFile(f).use { z ->
+            z.charset = cs
+            if (z.isEncrypted) {
+                if (password == null) throw PasswordNeededException()
+                z.setPassword(password)
+            }
+            for (fh in z.fileHeaders) {
+                p.check()
+                val path = normalizePath(fh.fileName) ?: continue
+                action(path, fh.isDirectory, maxOf(fh.uncompressedSize, 0L), fh.lastModifiedTimeEpoch) {
+                    z.getInputStream(fh)
+                }
+            }
+        }
+    } catch (e: Zip4jException) {
+        if (e.type == Zip4jException.Type.WRONG_PASSWORD) throw PasswordNeededException("Špatné heslo")
+        throw IOException(e.message ?: "ZIP nejde přečíst", e)
+    }
+}
+
+private fun scan7z(
+    f: File,
+    password: CharArray?,
+    p: Progress,
+    action: (String, Boolean, Long, Long, () -> InputStream) -> Unit
+) {
+    try {
+        val builder = SevenZFile.builder().setFile(f)
+        if (password != null) builder.setPassword(password)
+        builder.get().use { sz ->
             val stream = object : InputStream() {
                 override fun read(): Int = sz.read()
                 override fun read(b: ByteArray, off: Int, len: Int): Int = sz.read(b, off, len)
@@ -193,7 +249,10 @@ private fun scan7z(f: File, p: Progress, action: (String, Boolean, Long, Long, (
             }
         }
     } catch (e: PasswordRequiredException) {
-        throw IOException("Archiv je zaheslovaný – to zatím neumím")
+        throw PasswordNeededException()
+    } catch (e: IOException) {
+        if (password != null && e !is PasswordNeededException) throw PasswordNeededException("Špatné heslo nebo poškozený archiv")
+        throw e
     }
 }
 

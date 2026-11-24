@@ -1,6 +1,7 @@
 package com.pekispace.pekifile
 
 import android.os.Bundle
+import android.text.InputType
 import android.view.Menu
 import android.view.MenuItem
 import android.widget.EditText
@@ -43,7 +44,7 @@ class TextEditorActivity : AppCompatActivity() {
 
         editor = findViewById(R.id.editor)
         editor.isEnabled = false
-        applyWrap()
+        applyInputType()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = close()
@@ -67,6 +68,7 @@ class TextEditorActivity : AppCompatActivity() {
                         editor.keyListener = null
                         toast("Jen pro čtení")
                     }
+                    applyInputType()
                     loaded = true
                     invalidateOptionsMenu()
                 }.onFailure {
@@ -81,6 +83,15 @@ class TextEditorActivity : AppCompatActivity() {
         editor.setHorizontallyScrolling(!prefs.wrap)
     }
 
+    /** Návrhy klávesnice zapnuté = jde psát tahem; vypnuté = klávesnice neopravuje (kód). */
+    private fun applyInputType() {
+        var t = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        if (!prefs.editorSuggestions) t = t or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        editor.inputType = t
+        if (readOnly) editor.keyListener = null
+        applyWrap()
+    }
+
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menuInflater.inflate(R.menu.menu_editor, menu)
         return true
@@ -89,12 +100,18 @@ class TextEditorActivity : AppCompatActivity() {
     override fun onPrepareOptionsMenu(menu: Menu): Boolean {
         menu.findItem(R.id.ed_save).isVisible = loaded && !readOnly
         menu.findItem(R.id.ed_wrap).isChecked = prefs.wrap
+        menu.findItem(R.id.ed_suggest).isChecked = prefs.editorSuggestions
         return super.onPrepareOptionsMenu(menu)
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
             R.id.ed_save -> save(null)
+            R.id.ed_suggest -> {
+                prefs.editorSuggestions = !prefs.editorSuggestions
+                applyInputType()
+                invalidateOptionsMenu()
+            }
             R.id.ed_wrap -> {
                 prefs.wrap = !prefs.wrap
                 applyWrap()

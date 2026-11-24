@@ -1,0 +1,838 @@
+package com.pekispace.pekifile
+
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.DialogInterface
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.Menu
+import android.view.MenuItem
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.view.ActionMode
+import androidx.appcompat.widget.PopupMenu
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.core.view.GravityCompat
+import androidx.drawerlayout.widget.DrawerLayout
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.floatingactionbutton.FloatingActionButton
+import com.google.android.material.navigation.NavigationView
+import java.io.File
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+
+class MainActivity : AppCompatActivity() {
+
+    lateinit var prefs: Prefs
+    val io: ExecutorService = Executors.newSingleThreadExecutor()
+    private val bg: ExecutorService = Executors.newCachedThreadPool()
+    val main = Handler(Looper.getMainLooper())
+
+    private lateinit var drawer: DrawerLayout
+    private lateinit var nav: NavigationView
+    private lateinit var panesBox: LinearLayout
+    private lateinit var divider: View
+    private lateinit var pasteBar: View
+    private lateinit var pasteText: TextView
+    private lateinit var panes: Array<FilePane>
+    lateinit var active: FilePane
+        private set
+
+    private var actionMode: ActionMode? = null
+    private var selectionPane: FilePane? = null
+    private var clip: List<File> = emptyList()
+    private var clipCut = false
+    private var loaded = false
+    private var permDialog: AlertDialog? = null
+    private val navTargets = HashMap<Int, File>()
+
+    val internalRoot: File get() = Environment.getExternalStorageDirectory()
+
+    fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = Prefs(this)
+        setContentView(R.layout.activity_main)
+
+        val toolbar = findViewById<MaterialToolbar>(R.id.toolbar)
+        setSupportActionBar(toolbar)
+        drawer = findViewById(R.id.drawer)
+        nav = findViewById(R.id.nav)
+        toolbar.setNavigationIcon(R.drawable.ic_menu)
+        toolbar.setNavigationContentDescription("Menu")
+        toolbar.setNavigationOnClickListener {
+            buildDrawer()
+            drawer.openDrawer(GravityCompat.START)
+        }
+
+        panesBox = findViewById(R.id.panes)
+        divider = findViewById(R.id.paneDivider)
+        pasteBar = findViewById(R.id.pasteBar)
+        pasteText = findViewById(R.id.pasteText)
+
+        panes = arrayOf(FilePane(this, findViewById(R.id.pane1)), FilePane(this, findViewById(R.id.pane2)))
+        panes[0].setStart(startDir(prefs.lastPath1))
+        panes[1].setStart(startDir(prefs.lastPath2))
+        active = panes[0]
+        applyLayout()
+
+        findViewById<FloatingActionButton>(R.id.fab).setOnClickListener { showCreateMenu(it) }
+        findViewById<View>(R.id.pasteCancel).setOnClickListener { setClip(emptyList(), false) }
+        findViewById<View>(R.id.pasteHere).setOnClickListener { paste() }
+
+        buildDrawer()
+        nav.setNavigationItemSelectedListener {
+            drawer.closeDrawer(GravityCompat.START)
+            onNavItem(it)
+            true
+        }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    drawer.isDrawerOpen(GravityCompat.START) -> drawer.closeDrawer(GravityCompat.START)
+                    active.back() -> Unit
+                    else -> finish()
+                }
+            }
+        })
+    }
+
+    private fun startDir(path: String?): File =
+        path?.let { File(it) }?.takeIf { it.isDirectory } ?: internalRoot
+
+    override fun onResume() {
+        super.onResume()
+        if (hasAccess()) {
+            permDialog?.dismiss()
+            if (!loaded) {
+                loaded = true
+                panes.forEach { it.load(true) }
+            } else {
+                refreshAll()
+            }
+        } else {
+            askAccess()
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        prefs.lastPath1 = panes[0].currentDir.path
+        prefs.lastPath2 = panes[1].currentDir.path
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        io.shutdown()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyLayout()
+    }
+
+    // ---------- panely ----------
+
+    private fun applyLayout() {
+        val land = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val dual = prefs.dualPane
+        panesBox.orientation = if (land) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        val mp = ViewGroup.LayoutParams.MATCH_PARENT
+        for (p in panes) {
+            p.root.layoutParams = LinearLayout.LayoutParams(if (land) 0 else mp, if (land) mp else 0, 1f)
+            p.root.visibility = if (dual || p === active) View.VISIBLE else View.GONE
+            p.setActive(p === active)
+        }
+        divider.layoutParams = LinearLayout.LayoutParams(if (land) dp(1) else mp, if (land) mp else dp(1))
+        divider.visibility = if (dual) View.VISIBLE else View.GONE
+    }
+
+    fun setActive(p: FilePane) {
+        if (active === p) return
+        active = p
+        applyLayout()
+    }
+
+    private fun other(p: FilePane) = if (p === panes[0]) panes[1] else panes[0]
+
+    private fun refreshAll() = panes.forEach { it.refresh() }
+
+    // ---------- menu ----------
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menuInflater.inflate(R.menu.menu_main, menu)
+        return true
+    }
+
+    override fun onPrepareOptionsMenu(menu: Menu): Boolean {
+        menu.findItem(R.id.action_dual).isChecked = prefs.dualPane
+        menu.findItem(R.id.action_hidden).isChecked = prefs.showHidden
+        menu.findItem(R.id.sort_desc).isChecked = prefs.sortDesc
+        menu.findItem(
+            when (prefs.sortMode) {
+                1 -> R.id.sort_size
+                2 -> R.id.sort_date
+                3 -> R.id.sort_type
+                else -> R.id.sort_name
+            }
+        ).isChecked = true
+        return super.onPrepareOptionsMenu(menu)
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        when (item.itemId) {
+            R.id.action_search -> showSearch()
+            R.id.action_switch -> setActive(other(active))
+            R.id.action_dual -> {
+                prefs.dualPane = !prefs.dualPane
+                applyLayout()
+            }
+            R.id.sort_name -> setSort(0)
+            R.id.sort_size -> setSort(1)
+            R.id.sort_date -> setSort(2)
+            R.id.sort_type -> setSort(3)
+            R.id.sort_desc -> {
+                prefs.sortDesc = !prefs.sortDesc
+                refreshAll()
+            }
+            R.id.action_hidden -> {
+                prefs.showHidden = !prefs.showHidden
+                refreshAll()
+            }
+            R.id.action_refresh -> active.refresh()
+            R.id.action_bookmark -> addBookmark(active.currentDir)
+            R.id.action_largest -> findLargest()
+            R.id.action_about -> about()
+            R.id.action_sort -> return true
+            else -> return super.onOptionsItemSelected(item)
+        }
+        invalidateOptionsMenu()
+        return true
+    }
+
+    private fun setSort(mode: Int) {
+        prefs.sortMode = mode
+        refreshAll()
+    }
+
+    // ---------- oprávnění ----------
+
+    private fun hasAccess(): Boolean =
+        if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
+        else ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+                PackageManager.PERMISSION_GRANTED
+
+    private fun askAccess() {
+        if (permDialog?.isShowing == true) return
+        permDialog = MaterialAlertDialogBuilder(this)
+            .setTitle("Přístup k souborům")
+            .setMessage("PekiFile potřebuje přístup ke všem souborům. Nic nikam neposílá – nemá ani oprávnění k internetu.")
+            .setCancelable(false)
+            .setPositiveButton("Povolit") { _, _ -> requestAccess() }
+            .setNegativeButton("Zavřít") { _, _ -> finish() }
+            .show()
+    }
+
+    private fun requestAccess() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
+                )
+            } catch (e: ActivityNotFoundException) {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }
+        } else {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                1
+            )
+        }
+    }
+
+    // ---------- výběr ----------
+
+    fun onSelectionChanged(p: FilePane) {
+        selectionPane?.let { if (it !== p) it.adapter.clearSelection() }
+        selectionPane = p
+        val n = p.adapter.selected.size
+        if (n == 0) {
+            actionMode?.finish()
+            return
+        }
+        if (actionMode == null) actionMode = startSupportActionMode(modeCallback)
+        actionMode?.title = "Vybráno: $n"
+        actionMode?.invalidate()
+    }
+
+    private val modeCallback = object : ActionMode.Callback {
+        override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+            mode.menuInflater.inflate(R.menu.menu_selection, menu)
+            return true
+        }
+
+        override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
+            val files = selectionPane?.adapter?.selectedFiles() ?: return false
+            val one = files.size == 1
+            val f = files.firstOrNull()
+            val allFiles = files.all { it.isFile }
+            menu.findItem(R.id.sel_rename).isVisible = one
+            menu.findItem(R.id.sel_open_with).isVisible = one && allFiles
+            menu.findItem(R.id.sel_open_text).isVisible = one && allFiles
+            menu.findItem(R.id.sel_bookmark).isVisible = one && f?.isDirectory == true
+            menu.findItem(R.id.sel_extract).isVisible =
+                one && f != null && FileTypes.ext(f.name) in setOf("zip", "jar", "apk", "aar")
+            menu.findItem(R.id.sel_decrypt).isVisible = files.all { it.name.endsWith(Crypto.EXT) }
+            menu.findItem(R.id.sel_encrypt).isVisible = allFiles && files.none { it.name.endsWith(Crypto.EXT) }
+            menu.findItem(R.id.sel_share).isVisible = allFiles
+            return true
+        }
+
+        override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+            val pane = selectionPane ?: return false
+            if (item.itemId == R.id.sel_all) {
+                pane.adapter.selectAll()
+                onSelectionChanged(pane)
+                return true
+            }
+            val files = pane.adapter.selectedFiles()
+            mode.finish()
+            doAction(item.itemId, pane, files)
+            return true
+        }
+
+        override fun onDestroyActionMode(mode: ActionMode) {
+            actionMode = null
+            selectionPane?.adapter?.clearSelection()
+            selectionPane = null
+        }
+    }
+
+    private fun doAction(id: Int, pane: FilePane, files: List<File>) {
+        if (files.isEmpty()) return
+        when (id) {
+            R.id.sel_copy -> setClip(files, false)
+            R.id.sel_cut -> setClip(files, true)
+            R.id.sel_delete -> confirmDelete(files)
+            R.id.sel_rename -> rename(files[0])
+            R.id.sel_share -> share(files)
+            R.id.sel_zip -> zipDialog(files)
+            R.id.sel_extract -> extract(files[0])
+            R.id.sel_encrypt -> passwordDialog(files, encrypt = true)
+            R.id.sel_decrypt -> passwordDialog(files, encrypt = false)
+            R.id.sel_copy_other -> transfer(files, other(pane).currentDir, move = false)
+            R.id.sel_move_other -> transfer(files, other(pane).currentDir, move = true)
+            R.id.sel_open_with -> openExternal(files[0], chooser = true)
+            R.id.sel_open_text -> openEditor(files[0])
+            R.id.sel_bookmark -> addBookmark(files[0])
+            R.id.sel_props -> properties(files)
+        }
+    }
+
+    // ---------- schránka ----------
+
+    private fun setClip(files: List<File>, cut: Boolean) {
+        clip = files
+        clipCut = cut
+        pasteBar.visibility = if (files.isEmpty()) View.GONE else View.VISIBLE
+        pasteText.text = "${if (cut) "Přesunout" else "Kopírovat"}: ${Fmt.items(files.size)}"
+    }
+
+    private fun paste() {
+        val files = clip.filter { it.exists() }
+        if (files.isEmpty()) {
+            setClip(emptyList(), false)
+            return
+        }
+        val move = clipCut
+        transfer(files, active.currentDir, move) { if (move) setClip(emptyList(), false) }
+    }
+
+    private fun transfer(files: List<File>, dest: File, move: Boolean, after: (() -> Unit)? = null) {
+        runTask(if (move) "Přesouvání" else "Kopírování", { p ->
+            if (move) FileOps.moveAll(files, dest, p) else FileOps.copyAll(files, dest, p)
+        }) { n ->
+            toast("${if (move) "Přesunuto" else "Zkopírováno"}: ${Fmt.items(n)}")
+            after?.invoke()
+        }
+    }
+
+    // ---------- úlohy na pozadí ----------
+
+    fun <T> runTask(title: String, work: (Progress) -> T, onDone: (T) -> Unit) {
+        val v = layoutInflater.inflate(R.layout.dialog_progress, null)
+        val msg = v.findViewById<TextView>(R.id.progressText)
+        val bar = v.findViewById<ProgressBar>(R.id.progressBar)
+        val detail = v.findViewById<TextView>(R.id.progressDetail)
+        val progress = Progress(main) { text, done, total ->
+            msg.text = text
+            if (total > 0) {
+                bar.isIndeterminate = false
+                bar.max = 1000
+                bar.progress = (done * 1000 / total).toInt().coerceIn(0, 1000)
+                detail.text = "${Fmt.size(done)} / ${Fmt.size(total)}"
+            } else {
+                bar.isIndeterminate = true
+                detail.text = ""
+            }
+        }
+        val dlg = MaterialAlertDialogBuilder(this)
+            .setTitle(title)
+            .setView(v)
+            .setCancelable(false)
+            .setNegativeButton("Zrušit", null)
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(DialogInterface.BUTTON_NEGATIVE).setOnClickListener { b ->
+                progress.cancelled = true
+                b.isEnabled = false
+            }
+        }
+        dlg.show()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        bg.execute {
+            val result = runCatching { work(progress) }
+            main.post {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                if (!isFinishing && !isDestroyed) dlg.dismiss()
+                refreshAll()
+                result.onSuccess { onDone(it) }.onFailure { e ->
+                    if (e is CancelledException) toast("Zrušeno") else showError(e)
+                }
+            }
+        }
+    }
+
+    private fun showError(e: Throwable) {
+        if (isFinishing) return
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Chyba")
+            .setMessage(e.message ?: e.toString())
+            .setPositiveButton("OK", null)
+            .show()
+    }
+
+    fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+
+    // ---------- dialogy ----------
+
+    private fun input(title: String, initial: String, selectBeforeDot: Boolean, hint: String? = null, ok: (String) -> Unit) {
+        val et = EditText(this).apply {
+            setText(initial)
+            setSingleLine()
+            this.hint = hint
+        }
+        val box = FrameLayout(this).apply {
+            setPadding(dp(24), dp(8), dp(24), 0)
+            addView(et)
+        }
+        val dlg = MaterialAlertDialogBuilder(this)
+            .setTitle(title)
+            .setView(box)
+            .setPositiveButton("OK") { _, _ ->
+                val t = et.text.toString().trim()
+                if (t.isNotEmpty()) ok(t)
+            }
+            .setNegativeButton("Zrušit", null)
+            .create()
+        dlg.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        dlg.show()
+        et.requestFocus()
+        val dot = initial.lastIndexOf('.')
+        if (selectBeforeDot && dot > 0) et.setSelection(0, dot) else et.selectAll()
+    }
+
+    private fun showCreateMenu(anchor: View) {
+        val dir = active.currentDir
+        PopupMenu(this, anchor).apply {
+            menu.add(0, 1, 0, "Nová složka")
+            menu.add(0, 2, 1, "Nový soubor")
+            setOnMenuItemClickListener { item ->
+                val folder = item.itemId == 1
+                input(if (folder) "Nová složka" else "Nový soubor", if (folder) "Nová složka" else "nový.txt", !folder) { name ->
+                    val t = File(dir, name)
+                    when {
+                        !FileOps.validName(name) -> toast("Neplatný název")
+                        t.exists() -> toast("Už existuje")
+                        else -> {
+                            val ok = if (folder) t.mkdirs() else runCatching { t.createNewFile() }.getOrDefault(false)
+                            if (ok) refreshAll() else toast("Nepodařilo se vytvořit")
+                        }
+                    }
+                }
+                true
+            }
+            show()
+        }
+    }
+
+    private fun rename(f: File) {
+        input("Přejmenovat", f.name, f.isFile) { name ->
+            if (name == f.name) return@input
+            if (!FileOps.validName(name)) {
+                toast("Neplatný název")
+                return@input
+            }
+            val parent = f.parentFile ?: return@input
+            val t = File(parent, name)
+            val caseOnly = name.equals(f.name, ignoreCase = true)
+            if (t.exists() && !caseOnly) {
+                toast("Už existuje")
+                return@input
+            }
+            val ok = if (caseOnly) {
+                // na FAT/sdcardfs se jen změna velikosti písmen musí udělat přes dočasné jméno
+                val tmp = FileOps.uniqueTarget(parent, ".pekifile_tmp", f.isDirectory)
+                f.renameTo(tmp) && tmp.renameTo(t)
+            } else f.renameTo(t)
+            if (ok) refreshAll() else toast("Přejmenování selhalo")
+        }
+    }
+
+    private fun confirmDelete(files: List<File>) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Smazat?")
+            .setMessage(
+                if (files.size == 1) "„${files[0].name}“ se trvale smaže."
+                else "${Fmt.items(files.size)} se trvale smaže."
+            )
+            .setPositiveButton("Smazat") { _, _ ->
+                runTask("Mazání", { p -> FileOps.deleteAll(files, p) }) { failed ->
+                    toast(if (failed > 0) "Nepodařilo se smazat: $failed" else "Smazáno")
+                }
+            }
+            .setNegativeButton("Zrušit", null)
+            .show()
+    }
+
+    private fun zipDialog(files: List<File>) {
+        val dir = files[0].parentFile ?: return
+        val first = files[0]
+        val base = when {
+            files.size > 1 -> dir.name.ifEmpty { "archiv" }
+            first.isDirectory -> first.name
+            else -> first.name.substringBeforeLast('.').ifEmpty { first.name }
+        }
+        input("Zabalit do ZIP", "$base.zip", true) { name ->
+            val n = if (name.endsWith(".zip", true)) name else "$name.zip"
+            val out = File(dir, n)
+            when {
+                !FileOps.validName(n) -> toast("Neplatný název")
+                out.exists() -> toast("Už existuje")
+                else -> runTask("Balení", { p -> FileOps.zip(files, out, p) }) { toast("Hotovo: ${out.name}") }
+            }
+        }
+    }
+
+    private fun extract(f: File) {
+        val dest = f.parentFile ?: return
+        runTask("Rozbalování", { p -> FileOps.unzip(f, dest, p) }) { target ->
+            toast("Rozbaleno do „${target.name}“")
+        }
+    }
+
+    private fun passwordDialog(files: List<File>, encrypt: Boolean) {
+        val v = layoutInflater.inflate(R.layout.dialog_password, null)
+        val p1 = v.findViewById<EditText>(R.id.pass1)
+        val p2 = v.findViewById<EditText>(R.id.pass2)
+        val del = v.findViewById<CheckBox>(R.id.deleteOriginal)
+        if (!encrypt) {
+            p2.visibility = View.GONE
+            del.text = "Po dešifrování smazat zašifrovaný soubor"
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(if (encrypt) "Zašifrovat (${Fmt.items(files.size)})" else "Dešifrovat")
+            .setView(v)
+            .setPositiveButton(if (encrypt) "Zašifrovat" else "Dešifrovat") { _, _ ->
+                val a = p1.text.toString()
+                val deleteOriginal = del.isChecked
+                when {
+                    encrypt && a.length < 4 -> toast("Heslo musí mít aspoň 4 znaky")
+                    encrypt && a != p2.text.toString() -> toast("Hesla se neshodují")
+                    a.isEmpty() -> toast("Zadej heslo")
+                    encrypt -> runTask("Šifrování", { p -> Crypto.encryptAll(files, a.toCharArray(), deleteOriginal, p) }) {
+                        toast("Zašifrováno: ${Fmt.items(it)}")
+                    }
+                    else -> runTask("Dešifrování", { p -> Crypto.decryptAll(files, a.toCharArray(), deleteOriginal, p) }) {
+                        toast("Dešifrováno: ${Fmt.items(it)}")
+                    }
+                }
+            }
+            .setNegativeButton("Zrušit", null)
+            .show()
+    }
+
+    private fun properties(files: List<File>) {
+        val info = TextView(this).apply { setTextIsSelectable(true) }
+        val hashView = TextView(this).apply {
+            setTextIsSelectable(true)
+            textSize = 12f
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(12), dp(24), 0)
+            addView(info)
+            addView(hashView)
+        }
+        val head = StringBuilder()
+        if (files.size == 1) {
+            val f = files[0]
+            head.append("Název: ${f.name}\n")
+            head.append("Umístění: ${f.parent}\n")
+            head.append("Typ: ${if (f.isDirectory) "složka" else FileTypes.mime(f.name)}\n")
+            head.append("Změněno: ${Fmt.date(f.lastModified())}\n")
+            head.append("Práva: ${if (f.canRead()) "r" else "-"}${if (f.canWrite()) "w" else "-"}${if (f.canExecute()) "x" else "-"}\n")
+            if (FileOps.isLink(f)) head.append("Odkaz na: ${runCatching { f.canonicalPath }.getOrDefault("?")}\n")
+        } else {
+            head.append("Vybráno: ${Fmt.items(files.size)}\n")
+        }
+        info.text = "${head}Velikost: počítám…"
+        val p = Progress(main) { _, _, _ -> }
+        val builder = MaterialAlertDialogBuilder(this)
+            .setTitle("Vlastnosti")
+            .setView(box)
+            .setPositiveButton("Zavřít", null)
+        val single = files.size == 1 && files[0].isFile
+        if (single) builder.setNeutralButton("SHA-256", null)
+        val dlg = builder.create()
+        dlg.setOnDismissListener { p.cancelled = true }
+        dlg.setOnShowListener {
+            dlg.getButton(DialogInterface.BUTTON_NEUTRAL)?.setOnClickListener { b ->
+                b.isEnabled = false
+                hashView.text = "\nSHA-256: počítám…"
+                bg.execute {
+                    val h = runCatching { FileOps.hash(files[0], "SHA-256", p) }.getOrElse { it.message ?: "chyba" }
+                    main.post { hashView.text = "\nSHA-256:\n$h" }
+                }
+            }
+        }
+        dlg.show()
+        bg.execute {
+            val st = runCatching { FileOps.stats(files, p) }.getOrNull() ?: return@execute
+            main.post {
+                val dirs = if (st[2] > 0) ", složek: ${st[2]}" else ""
+                info.text = "${head}Velikost: ${Fmt.size(st[0])} (${"%,d".format(st[0])} B)\nSouborů: ${st[1]}$dirs"
+            }
+        }
+    }
+
+    // ---------- otevírání ----------
+
+    private fun uriFor(f: File): Uri = FileProvider.getUriForFile(this, "$packageName.files", f)
+
+    fun openFile(f: File) {
+        val ext = FileTypes.ext(f.name)
+        when {
+            f.name.endsWith(Crypto.EXT) -> passwordDialog(listOf(f), encrypt = false)
+            ext == "zip" -> MaterialAlertDialogBuilder(this)
+                .setTitle(f.name)
+                .setItems(arrayOf<CharSequence>("Rozbalit sem", "Otevřít v jiné aplikaci")) { _, w ->
+                    if (w == 0) extract(f) else openExternal(f, chooser = true)
+                }
+                .show()
+            ext in FileTypes.TEXT || (ext.isEmpty() && f.length() < 512 * 1024) -> openEditor(f)
+            FileTypes.mime(f.name) == "*/*" -> MaterialAlertDialogBuilder(this)
+                .setTitle(f.name)
+                .setItems(arrayOf<CharSequence>("Otevřít jako text", "Vybrat aplikaci")) { _, w ->
+                    if (w == 0) openEditor(f) else openExternal(f, chooser = true)
+                }
+                .show()
+            else -> openExternal(f, chooser = false)
+        }
+    }
+
+    private fun openEditor(f: File) {
+        startActivity(Intent(this, TextEditorActivity::class.java).putExtra(TextEditorActivity.EXTRA_PATH, f.path))
+    }
+
+    private fun openExternal(f: File, chooser: Boolean) {
+        val mime = FileTypes.mime(f.name)
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uriFor(f), mime)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        try {
+            startActivity(if (chooser) Intent.createChooser(intent, "Otevřít v…") else intent)
+        } catch (e: ActivityNotFoundException) {
+            MaterialAlertDialogBuilder(this)
+                .setMessage("Na tenhle typ souboru tu není žádná aplikace.")
+                .setPositiveButton("Otevřít jako text") { _, _ -> openEditor(f) }
+                .setNegativeButton("Zavřít", null)
+                .show()
+        }
+    }
+
+    private fun share(files: List<File>) {
+        val uris = ArrayList(files.map { uriFor(it) })
+        val intent = if (uris.size == 1) {
+            Intent(Intent.ACTION_SEND).apply {
+                type = FileTypes.mime(files[0].name).let { if (it == "*/*") "application/octet-stream" else it }
+                putExtra(Intent.EXTRA_STREAM, uris[0])
+            }
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = "*/*"
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            }
+        }
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        startActivity(Intent.createChooser(intent, "Sdílet"))
+    }
+
+    // ---------- hledání a nástroje ----------
+
+    private fun showSearch() {
+        val pane = active
+        val root = pane.currentDir
+        input("Hledat v „${root.name.ifEmpty { "/" }}“", "", false, "název, nebo maska *.jpg") { q ->
+            runTask("Hledání", { p -> FileOps.search(root, q, prefs.showHidden, p) }) { res ->
+                pane.showVirtual("„$q“ – ${res.size}", res)
+            }
+        }
+    }
+
+    private fun findLargest() {
+        val pane = active
+        val root = pane.currentDir
+        runTask("Hledám největší soubory", { p -> FileOps.largest(root, p) }) { res ->
+            pane.showVirtual("Největší v „${root.name.ifEmpty { "/" }}“", res)
+        }
+    }
+
+    private fun about() {
+        val ver = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
+        MaterialAlertDialogBuilder(this)
+            .setTitle("PekiFile $ver")
+            .setMessage("Správce souborů. Bez internetu, bez sběru dat.")
+            .setPositiveButton("OK", null)
+            .show()
+    }
+
+    // ---------- záložky a boční panel ----------
+
+    private fun addBookmark(f: File) {
+        val l = prefs.bookmarks.toMutableList()
+        if (f.path !in l) {
+            l.add(f.path)
+            prefs.bookmarks = l
+        }
+        buildDrawer()
+        toast("Přidáno do záložek")
+    }
+
+    private fun removeBookmarks() {
+        val l = prefs.bookmarks
+        if (l.isEmpty()) return
+        val checked = BooleanArray(l.size)
+        val names = Array<CharSequence>(l.size) { l[it] }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Odebrat záložky")
+            .setMultiChoiceItems(names, checked) { _, i, c -> checked[i] = c }
+            .setPositiveButton("Odebrat") { _, _ ->
+                prefs.bookmarks = l.filterIndexed { i, _ -> !checked[i] }
+                buildDrawer()
+            }
+            .setNegativeButton("Zrušit", null)
+            .show()
+    }
+
+    private fun storageRoots(): List<File> {
+        val list = ArrayList<File>()
+        list.add(internalRoot)
+        getExternalFilesDirs(null).filterNotNull().forEach {
+            val f = File(it.path.substringBefore("/Android/data"))
+            if (list.none { x -> x.path == f.path }) list.add(f)
+        }
+        return list
+    }
+
+    private fun buildDrawer() {
+        val m = nav.menu
+        m.clear()
+        navTargets.clear()
+        var id = 1000
+        fun add(sub: Menu, title: String, icon: Int, f: File) {
+            sub.add(0, id, 0, title).setIcon(icon)
+            navTargets[id] = f
+            id++
+        }
+
+        val st = m.addSubMenu("Úložiště")
+        storageRoots().forEachIndexed { i, f ->
+            if (i == 0) add(st, "Interní úložiště", R.drawable.ic_phone, f)
+            else add(st, "Karta ${f.name}", R.drawable.ic_sd, f)
+        }
+        add(st, "Kořen systému", R.drawable.ic_folder, File("/"))
+
+        val fo = m.addSubMenu("Složky")
+        listOf(
+            Environment.DIRECTORY_DOWNLOADS to "Stažené",
+            Environment.DIRECTORY_DCIM to "Fotoaparát",
+            Environment.DIRECTORY_PICTURES to "Obrázky",
+            Environment.DIRECTORY_DOCUMENTS to "Dokumenty",
+            Environment.DIRECTORY_MUSIC to "Hudba",
+            Environment.DIRECTORY_MOVIES to "Videa"
+        ).forEach { (d, n) ->
+            @Suppress("DEPRECATION")
+            val f = Environment.getExternalStoragePublicDirectory(d)
+            add(fo, n, R.drawable.ic_folder, f)
+        }
+
+        val bm = prefs.bookmarks
+        val bs = m.addSubMenu("Záložky")
+        bm.forEach { add(bs, File(it).name.ifEmpty { it }, R.drawable.ic_bookmark, File(it)) }
+        bs.add(0, NAV_ADD_BM, 0, "Přidat aktuální složku").setIcon(R.drawable.ic_add)
+        if (bm.isNotEmpty()) bs.add(0, NAV_DEL_BM, 0, "Odebrat záložky").setIcon(R.drawable.ic_delete)
+
+        val tools = m.addSubMenu("Nástroje")
+        tools.add(0, NAV_SEARCH, 0, "Hledat").setIcon(R.drawable.ic_search)
+        tools.add(0, NAV_LARGEST, 0, "Největší soubory").setIcon(R.drawable.ic_pie)
+        tools.add(0, NAV_ABOUT, 0, "O aplikaci").setIcon(R.drawable.ic_info)
+    }
+
+    private fun onNavItem(item: MenuItem) {
+        navTargets[item.itemId]?.let {
+            if (it.isDirectory) active.navigate(it) else toast("Složka neexistuje")
+            return
+        }
+        when (item.itemId) {
+            NAV_ADD_BM -> addBookmark(active.currentDir)
+            NAV_DEL_BM -> removeBookmarks()
+            NAV_SEARCH -> showSearch()
+            NAV_LARGEST -> findLargest()
+            NAV_ABOUT -> about()
+        }
+    }
+
+    companion object {
+        private const val NAV_ADD_BM = 1
+        private const val NAV_DEL_BM = 2
+        private const val NAV_SEARCH = 3
+        private const val NAV_LARGEST = 4
+        private const val NAV_ABOUT = 5
+    }
+}

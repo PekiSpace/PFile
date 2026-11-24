@@ -1,0 +1,30 @@
+# PekiFile
+
+Vlastní správce souborů pro Android, napsaný od nuly. Bez internetu (oprávnění INTERNET je v manifestu výslovně odebrané) a bez sběru dat.
+
+## Verze 0.1
+- dva panely (na výšku nad sebou, na šířku vedle sebe) nebo jeden s přepínáním
+- drobečková navigace, historie zpět, tlačítko nahoru, paměť pozice
+- řazení (název / velikost / datum / typ, sestupně), skryté soubory
+- výběr (dlouhý stisk nebo klepnutí na ikonu), vybrat vše
+- kopírování, přesun, schránka s „Vložit sem“, kopie/přesun do druhého panelu
+- mazání, přejmenování, nová složka / soubor
+- ZIP: zabalení i rozbalení (ochrana proti zip-slip, staré CP852 názvy)
+- šifrování souborů heslem (AES-256-CTR + HMAC-SHA256, PBKDF2) → `.pekienc`
+- hledání podle názvu nebo masky (`*.jpg`), největší soubory ve složce
+- vlastnosti: velikost složek, počty, práva, SHA-256
+- náhledy obrázků, videí a ikony APK
+- textový editor (do 2 MB, binárky jen pro čtení)
+- instalace APK, otevírání a sdílení přes FileProvider
+- boční panel: úložiště, SD karty, běžné složky, záložky
+
+## Plán
+- prohlížení ZIP bez rozbalení, 7z / TAR / RAR
+- koš
+- vlastní prohlížeč obrázků
+- analýza úložiště (graf podle složek)
+- dávkové přejmenování
+- root režim
+
+## Build
+`./gradlew assembleDebug`. Debug i release se podepisují klíčem `keystore/pekifile.jks`, aby šly buildy z CoGo i z GitHub Actions instalovat přes sebe. Push do `main` spustí workflow, který APK nahraje do Releases jako `PekiFile-<verze>.apk`.

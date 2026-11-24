@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item android:id="@+id/sel_copy" android:icon="@drawable/ic_copy"
+        android:title="Kopírovat" app:showAsAction="always" />
+    <item android:id="@+id/sel_cut" android:icon="@drawable/ic_cut"
+        android:title="Vyjmout" app:showAsAction="always" />
+    <item android:id="@+id/sel_delete" android:icon="@drawable/ic_delete"
+        android:title="Smazat" app:showAsAction="always" />
+    <item android:id="@+id/sel_all" android:icon="@drawable/ic_select_all"
+        android:title="Vybrat vše" app:showAsAction="ifRoom" />
+    <item android:id="@+id/sel_rename" android:title="Přejmenovat" />
+    <item android:id="@+id/sel_copy_other" android:title="Kopírovat do druhého panelu" />
+    <item android:id="@+id/sel_move_other" android:title="Přesunout do druhého panelu" />
+    <item android:id="@+id/sel_share" android:title="Sdílet" />
+    <item android:id="@+id/sel_open_with" android:title="Otevřít v…" />
+    <item android:id="@+id/sel_open_text" android:title="Otevřít jako text" />
+    <item android:id="@+id/sel_zip" android:title="Zabalit do ZIP" />
+    <item android:id="@+id/sel_extract" android:title="Rozbalit" />
+    <item android:id="@+id/sel_encrypt" android:title="Zašifrovat" />
+    <item android:id="@+id/sel_decrypt" android:title="Dešifrovat" />
+    <item android:id="@+id/sel_bookmark" android:title="Přidat do záložek" />
+    <item android:id="@+id/sel_props" android:title="Vlastnosti" />
+</menu>

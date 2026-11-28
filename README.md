@@ -49,6 +49,10 @@ Vlastní správce souborů pro Android, napsaný od nuly. Bez internetu (oprávn
 - rozložení: dvě obrazovky s přejížděním prstem (výchozí), vedle sebe, nad sebou, jeden panel; na šířku vždy vedle sebe
 - při přetahování k okraji obrazovky se přepne na druhou obrazovku
 
+## Verze 0.8
+- pryč kategorie z bočního menu
+- menu ⋮ bez položek, které jsou v bočním menu
+
 ## Plán
 - RAR5, RAR s heslem
 - root režim

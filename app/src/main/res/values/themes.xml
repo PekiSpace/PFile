@@ -20,7 +20,7 @@
 
     <!-- Dialogy a menu na 50 % průhledné -->
     <style name="ThemeOverlay.PFile.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
-        <item name="materialAlertDialogStyle">@style/PFile.DialogStyle</item>
+        <item name="alertDialogStyle">@style/PFile.DialogStyle</item>
     </style>
 
     <style name="PFile.DialogStyle" parent="MaterialAlertDialog.Material3">

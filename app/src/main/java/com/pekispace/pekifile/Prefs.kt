@@ -18,14 +18,20 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("desc", false)
         set(v) = sp.edit().putBoolean("desc", v).apply()
 
-    var dualPane: Boolean
-        get() = sp.getBoolean("dual", false)
-        set(v) = sp.edit().putBoolean("dual", v).apply()
-
-    /** Dva panely na výšku nad sebou místo vedle sebe. */
-    var stacked: Boolean
-        get() = sp.getBoolean("stacked", false)
-        set(v) = sp.edit().putBoolean("stacked", v).apply()
+    /**
+     * 0 dvě obrazovky (přejíždění), 1 vedle sebe, 2 nad sebou, 3 jeden panel.
+     * Výchozí převezme staré nastavení „Dva panely“.
+     */
+    var layoutMode: Int
+        get() = sp.getInt(
+            "layout",
+            when {
+                !sp.getBoolean("dual", false) -> 0
+                sp.getBoolean("stacked", false) -> 2
+                else -> 1
+            }
+        )
+        set(v) = sp.edit().putInt("layout", v).apply()
 
     var grid: Boolean
         get() = sp.getBoolean("grid", false)

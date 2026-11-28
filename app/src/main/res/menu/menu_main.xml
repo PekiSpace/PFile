@@ -8,8 +8,16 @@
         android:title="Hledat" app:showAsAction="ifRoom" />
     <item android:id="@+id/action_switch" android:icon="@drawable/ic_columns"
         android:title="Přepnout panel" app:showAsAction="ifRoom" />
-    <item android:id="@+id/action_dual" android:checkable="true" android:title="Dva panely" />
-    <item android:id="@+id/action_stacked" android:checkable="true" android:title="Panely nad sebou" />
+    <item android:id="@+id/action_layout" android:title="Rozložení">
+        <menu>
+            <group android:checkableBehavior="single">
+                <item android:id="@+id/lay_pager" android:title="Dvě obrazovky (přejíždění)" />
+                <item android:id="@+id/lay_side" android:title="Vedle sebe" />
+                <item android:id="@+id/lay_stack" android:title="Nad sebou" />
+                <item android:id="@+id/lay_single" android:title="Jeden panel" />
+            </group>
+        </menu>
+    </item>
     <item android:id="@+id/action_sort" android:title="Řazení">
         <menu>
             <group android:checkableBehavior="single">

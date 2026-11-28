@@ -11,8 +11,8 @@ android {
         applicationId = "com.pekispace.pekifile"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "0.6"
+        versionCode = 7
+        versionName = "0.7"
     }
 
     // Jeden pevný klíč pro CoGo i GitHub Actions, aby šly verze instalovat přes sebe.
@@ -61,6 +61,7 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("androidx.drawerlayout:drawerlayout:1.2.0")
+    implementation("androidx.viewpager2:viewpager2:1.1.0")
     implementation("com.google.android.material:material:1.12.0")
 
     // archivy 7z (LZMA přes xz) a RAR4 – vše offline, jen čtení

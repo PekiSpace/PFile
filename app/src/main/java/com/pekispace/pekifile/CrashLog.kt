@@ -34,7 +34,7 @@ object CrashLog {
         val sw = StringWriter()
         e.printStackTrace(PrintWriter(sw))
         val text = buildString {
-            append("PekiFile ").append(ver).append('\n')
+            append("PFile ").append(ver).append('\n')
             append("Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append("), ")
             append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n')
             append(ts).append('\n').append(context).append("\n\n").append(sw)

@@ -16,6 +16,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Menu
 import android.view.MenuItem
@@ -45,6 +46,8 @@ import androidx.core.graphics.drawable.IconCompat
 import androidx.core.view.GravityCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.drawerlayout.widget.DrawerLayout
+import androidx.recyclerview.widget.RecyclerView
+import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.FloatingActionButton
@@ -66,6 +69,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var nav: NavigationView
     private lateinit var panesBox: LinearLayout
     private lateinit var divider: View
+    private lateinit var pager: ViewPager2
+    private var pagerOn = false
+    private var lastEdgeFlip = 0L
     private lateinit var pasteBar: View
     private lateinit var pasteText: TextView
     private lateinit var panes: Array<FilePane>
@@ -106,6 +112,13 @@ class MainActivity : AppCompatActivity() {
 
         panesBox = findViewById(R.id.panes)
         divider = findViewById(R.id.paneDivider)
+        pager = findViewById(R.id.pager)
+        pager.offscreenPageLimit = 1
+        pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageSelected(position: Int) {
+                if (pagerOn) setActive(panes[position])
+            }
+        })
         pasteBar = findViewById(R.id.pasteBar)
         pasteText = findViewById(R.id.pasteText)
 
@@ -134,7 +147,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (savedInstanceState == null && CrashLog.consumeCrashFlag(this)) {
             MaterialAlertDialogBuilder(this)
-                .setTitle("PekiFile minule spadl")
+                .setTitle("PFile minule spadl")
                 .setMessage("Záznam pádu je uložený v Nastavení → Záznamy chyb. Můžeš ho rovnou nasdílet.")
                 .setPositiveButton("Ukázat") { _, _ -> showLogs() }
                 .setNegativeButton("Zavřít", null)
@@ -214,20 +227,83 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- panely ----------
 
+    /** Obě obrazovky jako stránky, mezi kterými se přejíždí prstem. */
+    private inner class PaneAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        override fun getItemCount() = 2
+        override fun getItemViewType(position: Int) = position
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val v = panes[viewType].root
+            (v.parent as? ViewGroup)?.removeView(v)
+            v.layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            v.visibility = View.VISIBLE
+            return object : RecyclerView.ViewHolder(v) {}
+        }
+
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {}
+    }
+
     private fun applyLayout() {
-        val dual = prefs.dualPane
-        val land = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE ||
-                (dual && !prefs.stacked)
-        panesBox.orientation = if (land) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        val mode = prefs.layoutMode
+        val land = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val idx = panes.indexOf(active)
+        if (mode == 0 && !land) {
+            if (!pagerOn) {
+                pagerOn = true
+                panesBox.visibility = View.GONE
+                panes.forEach { (it.root.parent as? ViewGroup)?.removeView(it.root) }
+                pager.visibility = View.VISIBLE
+                pager.adapter = PaneAdapter()
+                pager.setCurrentItem(idx, false)
+            } else if (pager.currentItem != idx) {
+                pager.setCurrentItem(idx, true)
+            }
+            panes.forEach { it.setActive(it === active) }
+            supportActionBar?.subtitle = if (idx == 0) "● ○" else "○ ●"
+            for (p in panes) p.root.post { p.applyViewMode() }
+            return
+        }
+        if (pagerOn) {
+            pagerOn = false
+            pager.adapter = null
+            pager.visibility = View.GONE
+            panes.forEach { (it.root.parent as? ViewGroup)?.removeView(it.root) }
+            (divider.parent as? ViewGroup)?.removeView(divider)
+            panesBox.removeAllViews()
+            panesBox.addView(panes[0].root)
+            panesBox.addView(divider)
+            panesBox.addView(panes[1].root)
+            panesBox.visibility = View.VISIBLE
+        }
+        supportActionBar?.subtitle = null
+        val dual = mode != 3
+        val horizontal = land || mode == 1
+        panesBox.orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         val mp = ViewGroup.LayoutParams.MATCH_PARENT
         for (p in panes) {
-            p.root.layoutParams = LinearLayout.LayoutParams(if (land) 0 else mp, if (land) mp else 0, 1f)
+            p.root.layoutParams = LinearLayout.LayoutParams(if (horizontal) 0 else mp, if (horizontal) mp else 0, 1f)
             p.root.visibility = if (dual || p === active) View.VISIBLE else View.GONE
             p.setActive(p === active)
         }
-        divider.layoutParams = LinearLayout.LayoutParams(if (land) dp(1) else mp, if (land) mp else dp(1))
+        divider.layoutParams = LinearLayout.LayoutParams(if (horizontal) dp(1) else mp, if (horizontal) mp else dp(1))
         divider.visibility = if (dual) View.VISIBLE else View.GONE
         for (p in panes) p.root.post { p.applyViewMode() }
+    }
+
+    /** Při tažení k okraji obrazovky přepne na druhou obrazovku. */
+    fun onDragEdge(x: Float, width: Int) {
+        if (!pagerOn) return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastEdgeFlip < 800) return
+        val edge = dp(36)
+        val cur = pager.currentItem
+        val target = when {
+            x < edge && cur == 1 -> 0
+            x > width - edge && cur == 0 -> 1
+            else -> return
+        }
+        lastEdgeFlip = now
+        pager.setCurrentItem(target, true)
     }
 
     fun setActive(p: FilePane) {
@@ -269,11 +345,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPrepareOptionsMenu(menu: Menu): Boolean {
-        menu.findItem(R.id.action_dual).isChecked = prefs.dualPane
+        menu.findItem(
+            when (prefs.layoutMode) {
+                1 -> R.id.lay_side
+                2 -> R.id.lay_stack
+                3 -> R.id.lay_single
+                else -> R.id.lay_pager
+            }
+        ).isChecked = true
         menu.findItem(R.id.action_hidden).isChecked = prefs.showHidden
         menu.findItem(R.id.action_grid).isChecked = prefs.grid
-        menu.findItem(R.id.action_stacked).isChecked = prefs.stacked
-        menu.findItem(R.id.action_stacked).isVisible = prefs.dualPane
         menu.findItem(R.id.sort_desc).isChecked = prefs.sortDesc
         menu.findItem(
             when (prefs.sortMode) {
@@ -290,10 +371,11 @@ class MainActivity : AppCompatActivity() {
         when (item.itemId) {
             R.id.action_search -> showSearch()
             R.id.action_switch -> setActive(other(active))
-            R.id.action_dual -> {
-                prefs.dualPane = !prefs.dualPane
-                applyLayout()
-            }
+            R.id.lay_pager -> setLayoutMode(0)
+            R.id.lay_side -> setLayoutMode(1)
+            R.id.lay_stack -> setLayoutMode(2)
+            R.id.lay_single -> setLayoutMode(3)
+            R.id.action_layout -> return true
             R.id.sort_name -> setSort(0)
             R.id.sort_size -> setSort(1)
             R.id.sort_date -> setSort(2)
@@ -301,10 +383,6 @@ class MainActivity : AppCompatActivity() {
             R.id.sort_desc -> {
                 prefs.sortDesc = !prefs.sortDesc
                 refreshAll()
-            }
-            R.id.action_stacked -> {
-                prefs.stacked = !prefs.stacked
-                applyLayout()
             }
             R.id.action_grid -> {
                 prefs.grid = !prefs.grid
@@ -330,6 +408,11 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
+    private fun setLayoutMode(mode: Int) {
+        prefs.layoutMode = mode
+        applyLayout()
+    }
+
     private fun setSort(mode: Int) {
         prefs.sortMode = mode
         refreshAll()
@@ -346,7 +429,7 @@ class MainActivity : AppCompatActivity() {
         if (permDialog?.isShowing == true) return
         permDialog = MaterialAlertDialogBuilder(this)
             .setTitle("Přístup k souborům")
-            .setMessage("PekiFile potřebuje přístup ke všem souborům. Nic nikam neposílá – nemá ani oprávnění k internetu.")
+            .setMessage("PFile potřebuje přístup ke všem souborům. Nic nikam neposílá – nemá ani oprávnění k internetu.")
             .setCancelable(false)
             .setPositiveButton("Povolit") { _, _ -> requestAccess() }
             .setNegativeButton("Zavřít") { _, _ -> finish() }
@@ -512,7 +595,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun startDrag(pane: FilePane, entries: List<Entry>, v: View) {
-        val clip = ClipData.newPlainText("PekiFile", entries.joinToString("\n") { it.file?.path ?: it.name })
+        val clip = ClipData.newPlainText("PFile", entries.joinToString("\n") { it.file?.path ?: it.name })
         v.startDragAndDrop(clip, CountShadow(v, entries.size), DragPayload(pane, entries), 0)
     }
 
@@ -1298,8 +1381,8 @@ class MainActivity : AppCompatActivity() {
         fun entries(root: File, only: List<String>, newer: List<String>) =
             only.map { Entry.of(File(root, it), note = "jen tady · $it") } +
                     newer.map { Entry.of(File(root, it), note = "novější tady · $it") }
-        if (!prefs.dualPane) {
-            prefs.dualPane = true
+        if (prefs.layoutMode == 3) {
+            prefs.layoutMode = 0
             applyLayout()
             invalidateOptionsMenu()
         }
@@ -1429,7 +1512,7 @@ class MainActivity : AppCompatActivity() {
     private fun about() {
         val ver = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
         MaterialAlertDialogBuilder(this)
-            .setTitle("PekiFile $ver")
+            .setTitle("PFile $ver")
             .setMessage("Správce souborů. Bez internetu, bez sběru dat.")
             .setPositiveButton("OK", null)
             .show()

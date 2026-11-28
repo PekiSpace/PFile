@@ -64,6 +64,13 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
             }
         })
         list.setOnDragListener { _, ev -> onDrag(ev) }
+        // drobečková cesta se posouvá vodorovně – ať ji nepřebije přejíždění obrazovek
+        crumbScroll.setOnTouchListener { v, e ->
+            if (e.actionMasked == MotionEvent.ACTION_DOWN &&
+                (crumbScroll.canScrollHorizontally(1) || crumbScroll.canScrollHorizontally(-1))
+            ) v.parent?.requestDisallowInterceptTouchEvent(true)
+            false
+        }
         applyViewMode()
         header.setOnClickListener { act.setActive(this) }
         root.findViewById<View>(R.id.upBtn).setOnClickListener {
@@ -452,6 +459,7 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
                     ev.y > list.height - edge -> list.scrollBy(0, act.dp(16))
                 }
                 adapter.dropKey = folderAt(ev.x, ev.y, payload)?.key
+                act.onDragEdge(ev.x, list.width)
             }
             DragEvent.ACTION_DRAG_EXITED, DragEvent.ACTION_DRAG_ENDED -> {
                 highlight(false)

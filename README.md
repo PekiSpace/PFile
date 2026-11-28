@@ -1,4 +1,4 @@
-# PekiFile
+# PFile
 
 Vlastní správce souborů pro Android, napsaný od nuly. Bez internetu (oprávnění INTERNET je v manifestu výslovně odebrané) a bez sběru dat.
 
@@ -45,9 +45,14 @@ Vlastní správce souborů pro Android, napsaný od nuly. Bez internetu (oprávn
 - porovnání složek v panelech a jednosměrná synchronizace (přebývající do koše)
 - nastavení: motiv, startovní složka, návrhy klávesnice v editoru
 
+## Verze 0.7
+- přejmenováno na PFile (balíček zůstává, instaluje se přes starou verzi)
+- rozložení: dvě obrazovky s přejížděním prstem (výchozí), vedle sebe, nad sebou, jeden panel; na šířku vždy vedle sebe
+- při přetahování k okraji obrazovky se přepne na druhou obrazovku
+
 ## Plán
 - RAR5, RAR s heslem
 - root režim
 
 ## Build
-`./gradlew assembleDebug`. Debug i release se podepisují klíčem `keystore/pekifile.jks`, aby šly buildy z CoGo i z GitHub Actions instalovat přes sebe. Push do `main` spustí workflow, který APK nahraje do Releases jako `PekiFile-<verze>.apk`.
+`./gradlew assembleDebug`. Debug i release se podepisují klíčem `keystore/pekifile.jks`, aby šly buildy z CoGo i z GitHub Actions instalovat přes sebe. Push do `main` spustí workflow, který APK nahraje do Releases jako `PFile-<verze>.apk`.

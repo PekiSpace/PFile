@@ -123,7 +123,7 @@ object Crypto {
 
     private fun decrypt(src: File, dst: File, pass: CharArray, p: Progress, c: FileOps.Counter) {
         val len = src.length()
-        if (len < HEADER + MAC) throw IOException("${src.name}: není to soubor PekiFile")
+        if (len < HEADER + MAC) throw IOException("${src.name}: není to soubor PFile")
         val header = ByteArray(HEADER)
         val stored = ByteArray(MAC)
         RandomAccessFile(src, "r").use { raf ->

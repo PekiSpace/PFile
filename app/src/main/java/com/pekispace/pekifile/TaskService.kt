@@ -50,7 +50,7 @@ class TaskService : Service() {
             jobs.add(Job(title, p))
             if (wake == null) {
                 wake = (app.getSystemService(Context.POWER_SERVICE) as PowerManager)
-                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PekiFile:task")
+                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PFile:task")
                     .apply {
                         setReferenceCounted(false)
                         acquire(6 * 3600 * 1000L)
@@ -103,7 +103,7 @@ class TaskService : Service() {
         private fun build(ctx: Context): Notification {
             ensureChannel(ctx)
             val job = jobs.firstOrNull()
-            val title = (job?.title ?: "PekiFile") + if (jobs.size > 1) " (+${jobs.size - 1})" else ""
+            val title = (job?.title ?: "PFile") + if (jobs.size > 1) " (+${jobs.size - 1})" else ""
             val cancel = PendingIntent.getService(
                 ctx, 0,
                 Intent(ctx, TaskService::class.java).setAction(ACTION_CANCEL),

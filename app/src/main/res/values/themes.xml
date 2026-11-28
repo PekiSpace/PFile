@@ -1,16 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.PekiFile" parent="Theme.Material3.DayNight.NoActionBar">
+    <style name="Theme.PFile" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="windowActionModeOverlay">true</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.PFile.Dialog</item>
+        <item name="popupMenuBackground">@drawable/popup_bg</item>
         <item name="android:statusBarColor">?attr/colorSurface</item>
         <item name="android:navigationBarColor">?attr/colorSurface</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
     </style>
 
-    <style name="Theme.PekiFile.Viewer" parent="Theme.Material3.Dark.NoActionBar">
+    <style name="Theme.PFile.Viewer" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:statusBarColor">@android:color/black</item>
         <item name="android:navigationBarColor">@android:color/black</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.PFile.Dialog</item>
+        <item name="popupMenuBackground">@drawable/popup_bg</item>
+    </style>
+
+    <!-- Dialogy a menu na 50 % průhledné -->
+    <style name="ThemeOverlay.PFile.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="materialAlertDialogStyle">@style/PFile.DialogStyle</item>
+    </style>
+
+    <style name="PFile.DialogStyle" parent="MaterialAlertDialog.Material3">
+        <item name="backgroundTint">@color/half_surface</item>
     </style>
 </resources>

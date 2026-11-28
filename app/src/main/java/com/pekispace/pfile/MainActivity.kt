@@ -1,4 +1,4 @@
-package com.pekispace.pekifile
+package com.pekispace.pfile
 
 import android.Manifest
 import android.content.ActivityNotFoundException
@@ -605,10 +605,9 @@ class MainActivity : AppCompatActivity() {
         if (files.all { it.parentFile?.path == dest.path }) return
         MaterialAlertDialogBuilder(this)
             .setTitle("${Fmt.items(files.size)} → „${dest.name.ifEmpty { "/" }}“")
-            .setItems(arrayOf<CharSequence>("Přesunout", "Kopírovat")) { _, w ->
-                transfer(files, dest, move = w == 0)
-            }
-            .setNegativeButton("Zrušit", null)
+            .setPositiveButton("Přesunout") { _, _ -> transfer(files, dest, move = true) }
+            .setNegativeButton("Kopírovat") { _, _ -> transfer(files, dest, move = false) }
+            .setNeutralButton("Zrušit", null)
             .show()
     }
 
@@ -894,28 +893,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun confirmDelete(files: List<File>) {
-        val cb = CheckBox(this).apply { text = "Smazat trvale (bez koše)" }
-        val box = FrameLayout(this).apply {
-            setPadding(dp(20), dp(8), dp(24), 0)
-            addView(cb)
-        }
         MaterialAlertDialogBuilder(this)
             .setTitle("Smazat?")
             .setMessage(if (files.size == 1) "„${files[0].name}“" else Fmt.items(files.size))
-            .setView(box)
-            .setPositiveButton("Smazat") { _, _ ->
-                if (cb.isChecked) {
-                    runTask("Mazání", { p -> FileOps.deleteAll(files, p) }) { failed ->
-                        toast(if (failed > 0) "Nepodařilo se smazat: $failed" else "Smazáno")
-                    }
-                } else {
-                    val roots = Storage.roots(this)
-                    runTask("Do koše", { p -> Trash.move(files, roots, p) }) { failed ->
-                        toast(if (failed > 0) "Do koše nešlo: $failed – zkus smazat trvale" else "V koši")
-                    }
+            .setPositiveButton("Do koše") { _, _ ->
+                val roots = Storage.roots(this)
+                runTask("Do koše", { p -> Trash.move(files, roots, p) }) { failed ->
+                    toast(if (failed > 0) "Do koše nešlo: $failed – zkus smazat trvale" else "V koši")
                 }
             }
-            .setNegativeButton("Zrušit", null)
+            .setNegativeButton("Smazat trvale") { _, _ ->
+                runTask("Mazání", { p -> FileOps.deleteAll(files, p) }) { failed ->
+                    toast(if (failed > 0) "Nepodařilo se smazat: $failed" else "Smazáno")
+                }
+            }
+            .setNeutralButton("Zrušit", null)
             .show()
     }
 
@@ -1608,7 +1600,7 @@ class MainActivity : AppCompatActivity() {
         private const val NAV_COMPARE = 9
         private const val NAV_SETTINGS = 10
         const val TRASH_DAYS = 30
-        const val ACTION_OPEN_DIR = "com.pekispace.pekifile.OPEN_DIR"
+        const val ACTION_OPEN_DIR = "com.pekispace.pfile.OPEN_DIR"
         const val EXTRA_DIR = "dir"
     }
 }

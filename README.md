@@ -45,13 +45,19 @@ Vlastní správce souborů pro Android, napsaný od nuly. Bez internetu (oprávn
 - nastavení: motiv, startovní složka, návrhy klávesnice v editoru
 
 ## Verze 0.7
-- přejmenováno na PFile (balíček zůstává, instaluje se přes starou verzi)
+- přejmenováno na PFile
 - rozložení: dvě obrazovky s přejížděním prstem (výchozí), vedle sebe, nad sebou, jeden panel; na šířku vždy vedle sebe
 - při přetahování k okraji obrazovky se přepne na druhou obrazovku
 
 ## Verze 0.8
 - pryč kategorie z bočního menu
 - menu ⋮ bez položek, které jsou v bočním menu
+
+## Verze 0.9
+- balíček přejmenován na com.pekispace.pfile (nová aplikace – starou PekiFile odinstalovat)
+- nová ikona v Y2K stylu (chrom, lesk, jiskra)
+- dialog přetažení: Přesunout / Kopírovat jako tlačítka vpravo; mazání: Do koše / Smazat trvale vpravo
+- dialogy a vyskakovací menu na 50 % průhledné
 
 ## Plán
 - RAR5, RAR s heslem

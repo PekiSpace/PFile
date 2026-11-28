@@ -1,4 +1,4 @@
-package com.pekispace.pekifile
+package com.pekispace.pfile
 
 import android.Manifest
 import android.app.Notification
@@ -30,7 +30,7 @@ class TaskService : Service() {
     companion object {
         private const val CHANNEL = "tasks"
         private const val ID = 4242
-        private const val ACTION_CANCEL = "com.pekispace.pekifile.CANCEL_TASKS"
+        private const val ACTION_CANCEL = "com.pekispace.pfile.CANCEL_TASKS"
         private const val START_DELAY = 1500L
 
         private class Job(val title: String, val p: Progress) {

@@ -1,4 +1,4 @@
-package com.pekispace.pekifile
+package com.pekispace.pfile
 
 import net.lingala.zip4j.io.outputstream.ZipOutputStream
 import net.lingala.zip4j.model.ZipParameters

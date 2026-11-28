@@ -1,4 +1,4 @@
-package com.pekispace.pekifile
+package com.pekispace.pfile
 
 import java.io.BufferedInputStream
 import java.io.EOFException

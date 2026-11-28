@@ -1,4 +1,4 @@
-package com.pekispace.pekifile
+package com.pekispace.pfile
 
 import android.app.Application
 import androidx.appcompat.app.AppCompatDelegate

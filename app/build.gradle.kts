@@ -4,15 +4,15 @@ plugins {
 }
 
 android {
-    namespace = "com.pekispace.pekifile"
+    namespace = "com.pekispace.pfile"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.pekispace.pekifile"
+        applicationId = "com.pekispace.pfile"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "0.8"
+        versionCode = 9
+        versionName = "0.9"
     }
 
     // Jeden pevný klíč pro CoGo i GitHub Actions, aby šly verze instalovat přes sebe.

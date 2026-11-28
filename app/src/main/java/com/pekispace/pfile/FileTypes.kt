@@ -1,4 +1,4 @@
-package com.pekispace.pekifile
+package com.pekispace.pfile
 
 import android.webkit.MimeTypeMap
 import java.io.File

@@ -393,13 +393,6 @@ class MainActivity : AppCompatActivity() {
                 refreshAll()
             }
             R.id.action_refresh -> active.refresh()
-            R.id.action_bookmark -> addBookmark(active.currentDir)
-            R.id.action_largest -> findLargest()
-            R.id.action_analyze -> analyze()
-            R.id.action_trash -> showTrash()
-            R.id.action_about -> about()
-            R.id.action_settings -> settings()
-            R.id.action_compare -> comparePanes()
             R.id.action_shortcut -> pinShortcut(active.currentDir)
             R.id.action_sort -> return true
             else -> return super.onOptionsItemSelected(item)
@@ -1328,17 +1321,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showCategory(cat: Categories.Cat) {
-        val pane = active
-        val hidden = prefs.showHidden
-        runTask(cat.title, { p -> Categories.query(this, cat, hidden, p).map { Entry.of(it) } }) { res ->
-            pane.showVirtual(
-                FilePane.Mode.SEARCH, cat.title, res,
-                "${Fmt.items(res.size)} · ${Fmt.size(res.sumOf { it.size })}"
-            )
-        }
-    }
-
     private fun comparePanes() {
         val a = panes[0]
         val b = panes[1]
@@ -1578,20 +1560,6 @@ class MainActivity : AppCompatActivity() {
             add(fo, n, R.drawable.ic_folder, f)
         }
 
-        val cs = m.addSubMenu("Kategorie")
-        Categories.Cat.entries.forEach { c ->
-            val icon = when (c) {
-                Categories.Cat.IMAGES -> R.drawable.ic_image
-                Categories.Cat.VIDEOS -> R.drawable.ic_video
-                Categories.Cat.AUDIO -> R.drawable.ic_audio
-                Categories.Cat.DOCS -> R.drawable.ic_text
-                Categories.Cat.APKS -> R.drawable.ic_apk
-                Categories.Cat.ARCHIVES -> R.drawable.ic_archive
-                Categories.Cat.RECENT -> R.drawable.ic_restore
-            }
-            cs.add(0, NAV_CAT + c.ordinal, 0, c.title).setIcon(icon)
-        }
-
         val bm = prefs.bookmarks
         val bs = m.addSubMenu("Záložky")
         bm.forEach { add(bs, File(it).name.ifEmpty { it }, R.drawable.ic_bookmark, File(it)) }
@@ -1612,11 +1580,6 @@ class MainActivity : AppCompatActivity() {
     private fun onNavItem(item: MenuItem) {
         navTargets[item.itemId]?.let {
             if (it.isDirectory) active.navigate(it) else toast("Složka neexistuje")
-            return
-        }
-        val cat = item.itemId - NAV_CAT
-        if (cat in Categories.Cat.entries.indices) {
-            showCategory(Categories.Cat.entries[cat])
             return
         }
         when (item.itemId) {
@@ -1644,7 +1607,6 @@ class MainActivity : AppCompatActivity() {
         private const val NAV_EMPTY_TRASH = 8
         private const val NAV_COMPARE = 9
         private const val NAV_SETTINGS = 10
-        private const val NAV_CAT = 100
         const val TRASH_DAYS = 30
         const val ACTION_OPEN_DIR = "com.pekispace.pekifile.OPEN_DIR"
         const val EXTRA_DIR = "dir"

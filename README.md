@@ -38,7 +38,6 @@ Vlastní správce souborů pro Android, napsaný od nuly. Bez internetu (oprávn
 - kolize jmen: Přepsat / Sloučit / Přeskočit / Ponechat obojí, volba pro všechny
 - lokální záznamy pádů a chyb (Nastavení → Záznamy chyb), nic se neodesílá
 - filtr v aktuální složce, výběr rozsahu
-- kategorie: obrázky, videa, hudba, dokumenty, APK, archivy, nedávné
 - výběr souborů pro jiné aplikace (GET_CONTENT / PICK, i víc najednou)
 - zástupce složky na plochu
 - ZIP a 7z s heslem (čtení), balení do ZIP (i s heslem AES-256), 7z, TAR.GZ, TAR

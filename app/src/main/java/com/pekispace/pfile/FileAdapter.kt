@@ -49,13 +49,35 @@ class FileAdapter(private val listener: Listener) : RecyclerView.Adapter<FileAda
         notifyDataSetChanged()
     }
 
+    /** Naposledy označená položka – od ní se počítá rozsah. */
+    private var anchor: String? = null
+
     fun toggle(pos: Int) {
         val k = items.getOrNull(pos)?.key ?: return
-        if (!selected.remove(k)) selected.add(k)
+        if (selected.remove(k)) {
+            if (anchor == k) anchor = null
+        } else {
+            selected.add(k)
+            anchor = k
+        }
         notifyItemChanged(pos)
     }
 
+    /** Označí všechno od naposledy označené položky po [pos] včetně. */
+    fun selectRangeTo(pos: Int) {
+        val k = items.getOrNull(pos)?.key ?: return
+        val from = anchor?.let { a -> items.indexOfFirst { it.key == a } } ?: -1
+        if (from < 0) {
+            toggle(pos)
+            return
+        }
+        for (i in minOf(from, pos)..maxOf(from, pos)) selected.add(items[i].key)
+        anchor = k
+        notifyDataSetChanged()
+    }
+
     fun clearSelection() {
+        anchor = null
         if (selected.isEmpty()) return
         selected.clear()
         notifyDataSetChanged()

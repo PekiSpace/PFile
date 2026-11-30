@@ -423,10 +423,10 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
     override fun onItemLongPress(pos: Int) {
         act.setActive(this)
         val e = adapter.items.getOrNull(pos) ?: return
-        if (e.key !in adapter.selected) {
-            adapter.toggle(pos)
-            act.onSelectionChanged(this)
-        }
+        if (e.key in adapter.selected) return
+        // už je něco označené → dlouhý stisk označí všechno mezi tím
+        if (adapter.selected.isEmpty()) adapter.toggle(pos) else adapter.selectRangeTo(pos)
+        act.onSelectionChanged(this)
     }
 
     // ---------- přetahování ----------

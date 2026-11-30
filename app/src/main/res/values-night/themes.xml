@@ -2,7 +2,6 @@
 <resources>
     <style name="Theme.PFile" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="windowActionModeOverlay">true</item>
-        <item name="materialAlertDialogTheme">@style/ThemeOverlay.PFile.Dialog</item>
         <item name="popupMenuBackground">@drawable/popup_bg</item>
         <item name="android:statusBarColor">?attr/colorSurface</item>
         <item name="android:navigationBarColor">?attr/colorSurface</item>

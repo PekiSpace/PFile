@@ -189,7 +189,15 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
             up()
             return true
         }
-        if (history.isEmpty()) return false
+        if (history.isEmpty()) {
+            // bez historie (třeba po startu v zapamatované složce) jde zpět o patro výš, až po kořen úložiště
+            val parent = currentDir.parentFile ?: return false
+            if (Storage.roots(act).any { it.path == currentDir.path }) return false
+            rememberScroll()
+            currentDir = parent
+            load(true)
+            return true
+        }
         rememberScroll()
         currentDir = history.removeAt(history.size - 1)
         load(true)

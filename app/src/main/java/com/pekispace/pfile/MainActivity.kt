@@ -66,6 +66,9 @@ class MainActivity : AppCompatActivity() {
     val main = Handler(Looper.getMainLooper())
 
     private lateinit var drawer: DrawerLayout
+    private lateinit var content: LinearLayout
+    private lateinit var toolbar: MaterialToolbar
+    private var toolbarBottom = false
     private lateinit var nav: NavigationView
     private lateinit var panesBox: LinearLayout
     private lateinit var divider: View
@@ -99,7 +102,8 @@ class MainActivity : AppCompatActivity() {
         prefs = Prefs(this)
         setContentView(R.layout.activity_main)
 
-        val toolbar = findViewById<MaterialToolbar>(R.id.toolbar)
+        toolbar = findViewById(R.id.toolbar)
+        content = findViewById(R.id.content)
         setSupportActionBar(toolbar)
         drawer = findViewById(R.id.drawer)
         nav = findViewById(R.id.nav)
@@ -260,9 +264,11 @@ class MainActivity : AppCompatActivity() {
             }
             panes.forEach { it.setActive(it === active) }
             supportActionBar?.subtitle = if (idx == 0) "● ○" else "○ ●"
+            placeToolbar(true)
             for (p in panes) p.root.post { p.applyViewMode() }
             return
         }
+        placeToolbar(false)
         if (pagerOn) {
             pagerOn = false
             pager.adapter = null
@@ -288,6 +294,21 @@ class MainActivity : AppCompatActivity() {
         divider.layoutParams = LinearLayout.LayoutParams(if (horizontal) dp(1) else mp, if (horizontal) mp else dp(1))
         divider.visibility = if (dual) View.VISIBLE else View.GONE
         for (p in panes) p.root.post { p.applyViewMode() }
+    }
+
+    /** U „Dvou obrazovek“ je lišta nástrojů (i lišta vkládání) dole, jinak nahoře. */
+    private fun placeToolbar(bottom: Boolean) {
+        if (bottom == toolbarBottom) return
+        toolbarBottom = bottom
+        content.removeView(toolbar)
+        content.removeView(pasteBar)
+        if (bottom) {
+            content.addView(pasteBar)
+            content.addView(toolbar)
+        } else {
+            content.addView(toolbar, 0)
+            content.addView(pasteBar, 1)
+        }
     }
 
     /** Při tažení k okraji obrazovky přepne na druhou obrazovku. */

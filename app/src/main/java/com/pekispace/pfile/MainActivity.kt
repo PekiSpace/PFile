@@ -66,9 +66,10 @@ class MainActivity : AppCompatActivity() {
     val main = Handler(Looper.getMainLooper())
 
     private lateinit var drawer: DrawerLayout
-    private lateinit var content: LinearLayout
     private lateinit var toolbar: MaterialToolbar
-    private var toolbarBottom = false
+    /** Lišta výběru dole – u „Dvou obrazovek“ místo horní lišty výběru. */
+    private lateinit var selBar: MaterialToolbar
+    private var selBarOn = false
     private lateinit var nav: NavigationView
     private lateinit var panesBox: LinearLayout
     private lateinit var divider: View
@@ -103,7 +104,9 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         toolbar = findViewById(R.id.toolbar)
-        content = findViewById(R.id.content)
+        selBar = findViewById(R.id.selBar)
+        selBar.setNavigationOnClickListener { endSelection() }
+        selBar.setOnMenuItemClickListener { onSelectionItem(it) }
         setSupportActionBar(toolbar)
         drawer = findViewById(R.id.drawer)
         nav = findViewById(R.id.nav)
@@ -169,6 +172,7 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 when {
                     drawer.isDrawerOpen(GravityCompat.START) -> drawer.closeDrawer(GravityCompat.START)
+                    selBarOn -> endSelection()
                     active.back() -> Unit
                     else -> finish()
                 }
@@ -253,6 +257,7 @@ class MainActivity : AppCompatActivity() {
         val idx = panes.indexOf(active)
         if (mode == 0 && !land) {
             if (!pagerOn) {
+                endSelection()
                 pagerOn = true
                 panesBox.visibility = View.GONE
                 panes.forEach { (it.root.parent as? ViewGroup)?.removeView(it.root) }
@@ -264,12 +269,11 @@ class MainActivity : AppCompatActivity() {
             }
             panes.forEach { it.setActive(it === active) }
             supportActionBar?.subtitle = if (idx == 0) "● ○" else "○ ●"
-            placeToolbar(true)
             for (p in panes) p.root.post { p.applyViewMode() }
             return
         }
-        placeToolbar(false)
         if (pagerOn) {
+            endSelection()
             pagerOn = false
             pager.adapter = null
             pager.visibility = View.GONE
@@ -294,21 +298,6 @@ class MainActivity : AppCompatActivity() {
         divider.layoutParams = LinearLayout.LayoutParams(if (horizontal) dp(1) else mp, if (horizontal) mp else dp(1))
         divider.visibility = if (dual) View.VISIBLE else View.GONE
         for (p in panes) p.root.post { p.applyViewMode() }
-    }
-
-    /** U „Dvou obrazovek“ je lišta nástrojů (i lišta vkládání) dole, jinak nahoře. */
-    private fun placeToolbar(bottom: Boolean) {
-        if (bottom == toolbarBottom) return
-        toolbarBottom = bottom
-        content.removeView(toolbar)
-        content.removeView(pasteBar)
-        if (bottom) {
-            content.addView(pasteBar)
-            content.addView(toolbar)
-        } else {
-            content.addView(toolbar, 0)
-            content.addView(pasteBar, 1)
-        }
     }
 
     /** Při tažení k okraji obrazovky přepne na druhou obrazovku. */
@@ -475,12 +464,34 @@ class MainActivity : AppCompatActivity() {
         selectionPane = p
         val n = p.adapter.selected.size
         if (n == 0) {
-            actionMode?.finish()
+            endSelection()
+            return
+        }
+        if (pagerOn) {
+            if (!selBarOn) {
+                selBarOn = true
+                selBar.menu.clear()
+                selBar.inflateMenu(R.menu.menu_selection)
+                selBar.visibility = View.VISIBLE
+            }
+            selBar.title = "Vybráno: $n"
+            prepareSelectionMenu(selBar.menu)
             return
         }
         if (actionMode == null) actionMode = startSupportActionMode(modeCallback)
         actionMode?.title = "Vybráno: $n"
         actionMode?.invalidate()
+    }
+
+    /** Ukončí výběr – ať je nahoře (ActionMode), nebo dole (lišta výběru). */
+    private fun endSelection() {
+        actionMode?.finish()
+        if (selBarOn) {
+            selBarOn = false
+            selBar.visibility = View.GONE
+            selectionPane?.adapter?.clearSelection()
+            selectionPane = null
+        }
     }
 
     private val modeCallback = object : ActionMode.Callback {
@@ -489,64 +500,68 @@ class MainActivity : AppCompatActivity() {
             return true
         }
 
-        override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
-            val pane = selectionPane ?: return false
-            val entries = pane.adapter.selectedEntries()
-            val files = entries.mapNotNull { it.file }
-            val inArchive = pane.mode == FilePane.Mode.ARCHIVE
-            val inTrash = pane.mode == FilePane.Mode.TRASH
-            val normal = !inArchive && !inTrash
-            val one = files.size == 1
-            val f = files.firstOrNull()
-            val allFiles = files.isNotEmpty() && files.all { it.isFile }
-            fun show(id: Int, v: Boolean) {
-                menu.findItem(id).isVisible = v
-            }
-            show(R.id.sel_copy, normal)
-            show(R.id.sel_cut, normal)
-            show(R.id.sel_delete, normal)
-            show(R.id.sel_rename, normal && one)
-            show(R.id.sel_batch_rename, normal && files.size > 1)
-            show(R.id.sel_copy_other, normal)
-            show(R.id.sel_move_other, normal)
-            show(R.id.sel_share, normal && allFiles)
-            show(R.id.sel_open_with, normal && one && allFiles)
-            show(R.id.sel_open_text, normal && one && allFiles)
-            show(R.id.sel_zip, normal)
-            show(R.id.sel_extract, normal && one && f != null && (Archive.typeOf(f) != null || f.name.endsWith(".gz", true)))
-            show(R.id.sel_browse, normal && one && f != null && Archive.typeOf(f) != null)
-            show(R.id.sel_encrypt, normal && allFiles && files.none { it.name.endsWith(Crypto.EXT) })
-            show(R.id.sel_decrypt, normal && files.isNotEmpty() && files.all { it.name.endsWith(Crypto.EXT) })
-            show(R.id.sel_bookmark, normal && one && f?.isDirectory == true)
-            show(R.id.sel_props, normal)
-            show(R.id.arc_extract_here, inArchive)
-            show(R.id.arc_extract_other, inArchive)
-            show(R.id.trash_restore, inTrash)
-            show(R.id.trash_purge, inTrash)
-            show(R.id.sel_range, entries.size >= 2)
-            show(R.id.sel_shortcut, normal && one && f?.isDirectory == true)
-            show(R.id.pick_done, pickMode && pickMultiple && allFiles)
-            return true
-        }
+        override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = prepareSelectionMenu(menu)
 
-        override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
-            val pane = selectionPane ?: return false
-            if (item.itemId == R.id.sel_all || item.itemId == R.id.sel_range) {
-                if (item.itemId == R.id.sel_all) pane.adapter.selectAll() else pane.adapter.selectRange()
-                onSelectionChanged(pane)
-                return true
-            }
-            val entries = pane.adapter.selectedEntries()
-            mode.finish()
-            doAction(item.itemId, pane, entries)
-            return true
-        }
+        override fun onActionItemClicked(mode: ActionMode, item: MenuItem) = onSelectionItem(item)
 
         override fun onDestroyActionMode(mode: ActionMode) {
             actionMode = null
             selectionPane?.adapter?.clearSelection()
             selectionPane = null
         }
+    }
+
+    private fun prepareSelectionMenu(menu: Menu): Boolean {
+        val pane = selectionPane ?: return false
+        val entries = pane.adapter.selectedEntries()
+        val files = entries.mapNotNull { it.file }
+        val inArchive = pane.mode == FilePane.Mode.ARCHIVE
+        val inTrash = pane.mode == FilePane.Mode.TRASH
+        val normal = !inArchive && !inTrash
+        val one = files.size == 1
+        val f = files.firstOrNull()
+        val allFiles = files.isNotEmpty() && files.all { it.isFile }
+        fun show(id: Int, v: Boolean) {
+            menu.findItem(id).isVisible = v
+        }
+        show(R.id.sel_copy, normal)
+        show(R.id.sel_cut, normal)
+        show(R.id.sel_delete, normal)
+        show(R.id.sel_rename, normal && one)
+        show(R.id.sel_batch_rename, normal && files.size > 1)
+        show(R.id.sel_copy_other, normal)
+        show(R.id.sel_move_other, normal)
+        show(R.id.sel_share, normal && allFiles)
+        show(R.id.sel_open_with, normal && one && allFiles)
+        show(R.id.sel_open_text, normal && one && allFiles)
+        show(R.id.sel_zip, normal)
+        show(R.id.sel_extract, normal && one && f != null && (Archive.typeOf(f) != null || f.name.endsWith(".gz", true)))
+        show(R.id.sel_browse, normal && one && f != null && Archive.typeOf(f) != null)
+        show(R.id.sel_encrypt, normal && allFiles && files.none { it.name.endsWith(Crypto.EXT) })
+        show(R.id.sel_decrypt, normal && files.isNotEmpty() && files.all { it.name.endsWith(Crypto.EXT) })
+        show(R.id.sel_bookmark, normal && one && f?.isDirectory == true)
+        show(R.id.sel_props, normal)
+        show(R.id.arc_extract_here, inArchive)
+        show(R.id.arc_extract_other, inArchive)
+        show(R.id.trash_restore, inTrash)
+        show(R.id.trash_purge, inTrash)
+        show(R.id.sel_range, entries.size >= 2)
+        show(R.id.sel_shortcut, normal && one && f?.isDirectory == true)
+        show(R.id.pick_done, pickMode && pickMultiple && allFiles)
+        return true
+    }
+
+    private fun onSelectionItem(item: MenuItem): Boolean {
+        val pane = selectionPane ?: return false
+        if (item.itemId == R.id.sel_all || item.itemId == R.id.sel_range) {
+            if (item.itemId == R.id.sel_all) pane.adapter.selectAll() else pane.adapter.selectRange()
+            onSelectionChanged(pane)
+            return true
+        }
+        val entries = pane.adapter.selectedEntries()
+        endSelection()
+        doAction(item.itemId, pane, entries)
+        return true
     }
 
     private fun doAction(id: Int, pane: FilePane, entries: List<Entry>) {
@@ -616,7 +631,7 @@ class MainActivity : AppCompatActivity() {
     fun onDrop(payload: DragPayload, dest: File) {
         val src = payload.source
         val entries = payload.entries
-        actionMode?.finish()
+        endSelection()
         if (src.mode == FilePane.Mode.ARCHIVE) {
             extractFromArchive(src, entries, dest)
             return

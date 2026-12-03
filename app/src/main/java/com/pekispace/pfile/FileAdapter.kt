@@ -9,7 +9,6 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.color.MaterialColors
-import java.io.File
 import kotlin.math.abs
 
 class FileAdapter(private val listener: Listener) : RecyclerView.Adapter<FileAdapter.VH>() {
@@ -97,8 +96,6 @@ class FileAdapter(private val listener: Listener) : RecyclerView.Adapter<FileAda
     }
 
     fun selectedEntries(): List<Entry> = items.filter { it.key in selected }
-
-    fun selectedFiles(): List<File> = selectedEntries().mapNotNull { it.file }
 
     class VH(v: View) : RecyclerView.ViewHolder(v) {
         val icon: ImageView = v.findViewById(R.id.icon)

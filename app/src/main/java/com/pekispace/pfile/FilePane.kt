@@ -1,5 +1,6 @@
 package com.pekispace.pfile
 
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.StatFs
@@ -8,9 +9,11 @@ import android.view.DragEvent
 import android.view.MotionEvent
 import android.view.View
 import android.widget.HorizontalScrollView
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.core.view.doOnNextLayout
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -26,6 +29,7 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
     enum class Mode { DIR, SEARCH, ANALYSIS, TRASH, ARCHIVE }
 
     private val header: View = root.findViewById(R.id.paneHeader)
+    private val upBtn: ImageButton = root.findViewById(R.id.upBtn)
     private val crumbs: LinearLayout = root.findViewById(R.id.crumbs)
     private val crumbScroll: HorizontalScrollView = root.findViewById(R.id.crumbScroll)
     private val status: TextView = root.findViewById(R.id.status)
@@ -53,6 +57,7 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
     private val history = ArrayList<File>()
     private val scrollMemory = HashMap<String, Int>()
     private var token = 0
+    private var isActive = false
 
     init {
         list.layoutManager = lm
@@ -73,7 +78,7 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
         }
         applyViewMode()
         header.setOnClickListener { act.setActive(this) }
-        root.findViewById<View>(R.id.upBtn).setOnClickListener {
+        upBtn.setOnClickListener {
             act.setActive(this)
             up()
         }
@@ -83,12 +88,18 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
         currentDir = dir
     }
 
+    /** Aktivní panel má modrou lištu s bílým textem. */
     fun setActive(active: Boolean) {
-        header.setBackgroundColor(
-            if (active) MaterialColors.getColor(header, com.google.android.material.R.attr.colorSecondaryContainer)
-            else Color.TRANSPARENT
-        )
+        isActive = active
+        header.setBackgroundColor(if (active) ContextCompat.getColor(act, R.color.pane_active) else Color.TRANSPARENT)
+        val fg = headerText()
+        upBtn.imageTintList = ColorStateList.valueOf(fg)
+        for (i in 0 until crumbs.childCount) (crumbs.getChildAt(i) as? TextView)?.setTextColor(fg)
     }
+
+    private fun headerText(): Int =
+        if (isActive) ContextCompat.getColor(act, R.color.on_pane_active)
+        else MaterialColors.getColor(header, com.google.android.material.R.attr.colorOnSurface)
 
     /** Seznam / mřížka; počet sloupců podle šířky panelu. */
     fun applyViewMode() {
@@ -340,6 +351,7 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
             else -> crumbs.addView(crumb(title ?: "", true, null))
         }
         crumbs.doOnNextLayout { crumbScroll.scrollTo(it.width, 0) }
+        act.updateTrashAction()
     }
 
     private fun dirCrumbs() {
@@ -370,7 +382,8 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
     private fun addSep() {
         crumbs.addView(TextView(act).apply {
             text = "›"
-            alpha = 0.5f
+            alpha = 0.6f
+            setTextColor(headerText())
         })
     }
 
@@ -379,6 +392,7 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
         val pad = act.dp(8)
         setPadding(pad, pad, pad, pad)
         textSize = 14f
+        setTextColor(headerText())
         setTypeface(typeface, if (last) Typeface.BOLD else Typeface.NORMAL)
         if (onClick != null) {
             val tv = TypedValue()
@@ -448,11 +462,8 @@ class FilePane(private val act: MainActivity, val root: View) : FileAdapter.List
     }
 
     private fun highlight(on: Boolean) {
-        if (on) {
-            header.setBackgroundColor(MaterialColors.getColor(header, com.google.android.material.R.attr.colorTertiaryContainer))
-        } else {
-            setActive(act.active === this)
-        }
+        if (on) header.setBackgroundColor(ContextCompat.getColor(act, R.color.pane_drop))
+        else setActive(act.active === this)
     }
 
     private fun onDrag(ev: DragEvent): Boolean {

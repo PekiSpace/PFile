@@ -59,6 +59,13 @@ Vlastní správce souborů pro Android, napsaný od nuly. Bez internetu (oprávn
 - dialog přetažení: Přesunout / Kopírovat jako tlačítka vpravo; mazání: Do koše / Smazat trvale vpravo
 - dialogy a vyskakovací menu na 50 % průhledné
 
+## Verze 0.13
+- šifrování celých složek (do jednoho `.pekienc`, dešifruje se zpět na složku)
+- „Vysypat koš“ přímo v koši (ikona v horní liště)
+- modrá lišta aktivního panelu
+- nová ikona ve stylu rodiny P (tmavě fialová, nebesky modrá složka, červené P)
+- úklid kódu
+
 ## Plán
 - RAR5, RAR s heslem
 - root režim

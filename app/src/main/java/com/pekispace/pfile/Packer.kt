@@ -41,7 +41,7 @@ object Packer {
     }
 
     /** Projde zdroje do hloubky, name = cesta v archivu. */
-    private fun walk(sources: List<File>, action: (File, String) -> Unit) {
+    fun walk(sources: List<File>, action: (File, String) -> Unit) {
         fun rec(f: File, name: String) {
             action(f, name)
             if (f.isDirectory && !FileOps.isLink(f)) f.listFiles()?.forEach { rec(it, "$name/${it.name}") }
@@ -104,16 +104,21 @@ object Packer {
 
     private fun tar(sources: List<File>, out: File, gz: Boolean, p: Progress, c: FileOps.Counter) {
         val base = BufferedOutputStream(FileOutputStream(out), FileOps.BUF)
-        val stream: OutputStream = if (gz) GZIPOutputStream(base, FileOps.BUF) else base
-        TarArchiveOutputStream(stream).use { t ->
-            t.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
-            t.setBigNumberMode(TarArchiveOutputStream.BIGNUMBER_POSIX)
-            walk(sources) { f, name ->
-                p.check()
-                t.putArchiveEntry(TarArchiveEntry(f, name))
-                if (f.isFile) FileInputStream(f).use { FileOps.pump(it, t, f.name, p, c) }
-                t.closeArchiveEntry()
-            }
+        (if (gz) GZIPOutputStream(base, FileOps.BUF) else base).use { writeTar(sources, it, p, c) }
+    }
+
+    /** Zapíše zdroje jako TAR do [out]; [out] nezavírá (jen dokončí TAR). */
+    fun writeTar(sources: List<File>, out: OutputStream, p: Progress, c: FileOps.Counter) {
+        val t = TarArchiveOutputStream(out)
+        t.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
+        t.setBigNumberMode(TarArchiveOutputStream.BIGNUMBER_POSIX)
+        walk(sources) { f, name ->
+            p.check()
+            t.putArchiveEntry(TarArchiveEntry(f, name))
+            if (f.isFile) FileInputStream(f).use { FileOps.pump(it, t, f.name, p, c) }
+            t.closeArchiveEntry()
         }
+        t.finish()
+        t.flush()
     }
 }

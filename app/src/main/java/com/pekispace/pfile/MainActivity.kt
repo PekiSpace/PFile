@@ -90,6 +90,7 @@ class MainActivity : AppCompatActivity() {
     private var permDialog: AlertDialog? = null
     private val navTargets = HashMap<Int, File>()
     private var filterItem: MenuItem? = null
+    private var emptyTrashItem: MenuItem? = null
 
     /** Spuštěno jinou aplikací kvůli výběru souboru. */
     private var pickMode = false
@@ -321,6 +322,7 @@ class MainActivity : AppCompatActivity() {
         filterItem?.collapseActionView()
         active = p
         applyLayout()
+        updateTrashAction()
     }
 
     private fun other(p: FilePane) = if (p === panes[0]) panes[1] else panes[0]
@@ -332,6 +334,8 @@ class MainActivity : AppCompatActivity() {
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menuInflater.inflate(R.menu.menu_main, menu)
         filterItem = menu.findItem(R.id.action_filter)
+        emptyTrashItem = menu.findItem(R.id.action_empty_trash)
+        updateTrashAction()
         (filterItem?.actionView as? SearchView)?.apply {
             queryHint = "Filtr v této složce"
             setOnQueryTextListener(object : SearchView.OnQueryTextListener {
@@ -347,6 +351,11 @@ class MainActivity : AppCompatActivity() {
             })
         }
         return true
+    }
+
+    /** „Vysypat koš“ je v liště jen, když aktivní panel ukazuje koš. */
+    fun updateTrashAction() {
+        emptyTrashItem?.isVisible = active.mode == FilePane.Mode.TRASH
     }
 
     /** Panel změnil složku – filtr v liště pryč. */
@@ -404,6 +413,10 @@ class MainActivity : AppCompatActivity() {
             }
             R.id.action_refresh -> active.refresh()
             R.id.action_shortcut -> pinShortcut(active.currentDir)
+            R.id.action_empty_trash -> {
+                emptyTrash()
+                return true
+            }
             R.id.action_sort -> return true
             else -> return super.onOptionsItemSelected(item)
         }
@@ -537,7 +550,7 @@ class MainActivity : AppCompatActivity() {
         show(R.id.sel_zip, normal)
         show(R.id.sel_extract, normal && one && f != null && (Archive.typeOf(f) != null || f.name.endsWith(".gz", true)))
         show(R.id.sel_browse, normal && one && f != null && Archive.typeOf(f) != null)
-        show(R.id.sel_encrypt, normal && allFiles && files.none { it.name.endsWith(Crypto.EXT) })
+        show(R.id.sel_encrypt, normal && files.isNotEmpty() && files.none { it.name.endsWith(Crypto.EXT) })
         show(R.id.sel_decrypt, normal && files.isNotEmpty() && files.all { it.name.endsWith(Crypto.EXT) })
         show(R.id.sel_bookmark, normal && one && f?.isDirectory == true)
         show(R.id.sel_props, normal)
@@ -892,7 +905,7 @@ class MainActivity : AppCompatActivity() {
             }
             val ok = if (caseOnly) {
                 // na FAT/sdcardfs se jen změna velikosti písmen musí udělat přes dočasné jméno
-                val tmp = FileOps.uniqueTarget(parent, ".pekifile_tmp", f.isDirectory)
+                val tmp = FileOps.uniqueTarget(parent, ".pfile_tmp", f.isDirectory)
                 f.renameTo(tmp) && tmp.renameTo(t)
             } else f.renameTo(t)
             if (ok) refreshAll() else toast("Přejmenování selhalo")
@@ -966,7 +979,10 @@ class MainActivity : AppCompatActivity() {
             .setMessage("Všechno v koši se trvale smaže.")
             .setPositiveButton("Vysypat") { _, _ ->
                 val roots = Storage.roots(this)
-                runTask("Vysypávám koš", { p -> Trash.empty(roots, p) }) { n -> toast("Smazáno: ${Fmt.items(n)}") }
+                runTask("Vysypávám koš", { p -> Trash.empty(roots, p) }) { n ->
+                    toast("Smazáno: ${Fmt.items(n)}")
+                    if (active.mode == FilePane.Mode.TRASH) showTrash()
+                }
             }
             .setNegativeButton("Zrušit", null)
             .show()
@@ -1114,8 +1130,13 @@ class MainActivity : AppCompatActivity() {
             p2.visibility = View.GONE
             del.text = "Po dešifrování smazat zašifrovaný soubor"
         }
+        val title = when {
+            !encrypt -> "Dešifrovat"
+            files.size == 1 -> "Zašifrovat „${files[0].name}“"
+            else -> "Zašifrovat ${Fmt.items(files.size)}"
+        }
         MaterialAlertDialogBuilder(this)
-            .setTitle(if (encrypt) "Zašifrovat (${Fmt.items(files.size)})" else "Dešifrovat")
+            .setTitle(title)
             .setView(v)
             .setPositiveButton(if (encrypt) "Zašifrovat" else "Dešifrovat") { _, _ ->
                 val a = p1.text.toString()
@@ -1599,7 +1620,6 @@ class MainActivity : AppCompatActivity() {
         tools.add(0, NAV_ANALYZE, 0, "Analýza složky").setIcon(R.drawable.ic_pie)
         tools.add(0, NAV_LARGEST, 0, "Největší soubory").setIcon(R.drawable.ic_pie)
         tools.add(0, NAV_TRASH, 0, "Koš").setIcon(R.drawable.ic_delete)
-        tools.add(0, NAV_EMPTY_TRASH, 0, "Vysypat koš").setIcon(R.drawable.ic_delete)
         tools.add(0, NAV_COMPARE, 0, "Porovnat panely").setIcon(R.drawable.ic_columns)
         tools.add(0, NAV_SETTINGS, 0, "Nastavení").setIcon(R.drawable.ic_settings)
         tools.add(0, NAV_ABOUT, 0, "O aplikaci").setIcon(R.drawable.ic_info)
@@ -1619,7 +1639,6 @@ class MainActivity : AppCompatActivity() {
             NAV_LARGEST -> findLargest()
             NAV_ANALYZE -> analyze()
             NAV_TRASH -> showTrash()
-            NAV_EMPTY_TRASH -> emptyTrash()
             NAV_ABOUT -> about()
         }
     }
@@ -1632,9 +1651,8 @@ class MainActivity : AppCompatActivity() {
         private const val NAV_ABOUT = 5
         private const val NAV_ANALYZE = 6
         private const val NAV_TRASH = 7
-        private const val NAV_EMPTY_TRASH = 8
-        private const val NAV_COMPARE = 9
-        private const val NAV_SETTINGS = 10
+        private const val NAV_COMPARE = 8
+        private const val NAV_SETTINGS = 9
         const val TRASH_DAYS = 30
         const val ACTION_OPEN_DIR = "com.pekispace.pfile.OPEN_DIR"
         const val EXTRA_DIR = "dir"

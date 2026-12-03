@@ -4,6 +4,8 @@
     <item android:id="@+id/action_filter" android:icon="@drawable/ic_filter"
         android:title="Filtr" app:actionViewClass="androidx.appcompat.widget.SearchView"
         app:showAsAction="ifRoom|collapseActionView" />
+    <item android:id="@+id/action_empty_trash" android:icon="@drawable/ic_delete"
+        android:title="Vysypat koš" android:visible="false" app:showAsAction="always" />
     <item android:id="@+id/action_search" android:icon="@drawable/ic_search"
         android:title="Hledat" app:showAsAction="ifRoom" />
     <item android:id="@+id/action_switch" android:icon="@drawable/ic_columns"

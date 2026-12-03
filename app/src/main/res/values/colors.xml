@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="selected">#405E97F6</color>
+    <!-- lišta aktivního panelu -->
+    <color name="pane_active">#FF2F6FD6</color>
+    <color name="pane_drop">#FF5B9BF0</color>
+    <color name="on_pane_active">#FFFFFFFF</color>
 </resources>

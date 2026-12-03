@@ -1,47 +1,13 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- zadní díl složky, chrom -->
-    <path android:pathData="M31,33h13l5,6h25a4,4 0 0 1 4,4v33a4,4 0 0 1 -4,4H31a4,4 0 0 1 -4,-4V37a4,4 0 0 1 4,-4z"
-        android:strokeColor="#FF1B0F45" android:strokeWidth="1.6">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="0" android:startY="33" android:endX="0" android:endY="80">
-                <item android:offset="0" android:color="#FFE9EEF6" />
-                <item android:offset="1" android:color="#FF7A849A" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <!-- přední díl, lesklý chrom -->
-    <path android:pathData="M25,49a4,4 0 0 1 4,-4h50a4,4 0 0 1 4,4v28a4,4 0 0 1 -4,4H29a4,4 0 0 1 -4,-4z"
-        android:strokeColor="#FF1B0F45" android:strokeWidth="1.6">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="0" android:startY="45" android:endX="0" android:endY="81">
-                <item android:offset="0" android:color="#FFFFFFFF" />
-                <item android:offset="0.45" android:color="#FFC7CEDB" />
-                <item android:offset="0.55" android:color="#FF8C95A8" />
-                <item android:offset="1" android:color="#FFE4E9F1" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <!-- odlesk -->
-    <path android:pathData="M30,47.5h48a2.5,2.5 0 0 1 2.5,2.5v3c-14,4 -39,4 -53,0v-3a2.5,2.5 0 0 1 2.5,-2.5z"
-        android:fillColor="#88FFFFFF" />
-    <!-- bublinkové P -->
-    <path android:fillType="evenOdd"
-        android:pathData="M44,50h9a8,8 0 0 1 0,16h-3v6a3,3 0 0 1 -6,0zM50,55.5v5h3a2.5,2.5 0 0 0 0,-5z"
-        android:strokeColor="#FF1B0F45" android:strokeWidth="1.2">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="44" android:startY="50" android:endX="61" android:endY="75">
-                <item android:offset="0" android:color="#FFFF5BDA" />
-                <item android:offset="1" android:color="#FF6E4BFF" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path android:pathData="M45.5,52h5c0.8,0 0.8,1.4 0,1.4h-5z" android:fillColor="#AAFFFFFF" />
-    <!-- jiskra -->
-    <path android:pathData="M76,20Q77,27 84,28Q77,29 76,36Q75,29 68,28Q75,27 76,20z"
-        android:fillColor="#FFFFFFFF" />
-    <path android:pathData="M84,40Q84.5,43 87,43.5Q84.5,44 84,47Q83.5,44 81,43.5Q83.5,43 84,40z"
-        android:fillColor="#DDFFFFFF" />
+    <!-- zadní díl složky -->
+    <path android:fillColor="#FF3E8FD8"
+        android:pathData="M31,35h15l5,6h26a4,4 0 0 1 4,4v31a4,4 0 0 1 -4,4H31a4,4 0 0 1 -4,-4V39a4,4 0 0 1 4,-4z" />
+    <!-- přední díl, nebesky modrá -->
+    <path android:fillColor="#FF87CEEB"
+        android:pathData="M27,51a4,4 0 0 1 4,-4h46a4,4 0 0 1 4,4v25a4,4 0 0 1 -4,4H31a4,4 0 0 1 -4,-4z" />
+    <!-- P -->
+    <path android:fillColor="#FFFF4D5E" android:fillType="evenOdd"
+        android:pathData="M47,52h8a7,7 0 0 1 0,14h-3v6a2.5,2.5 0 0 1 -5,0zM52,56.5v5h3a2.5,2.5 0 0 0 0,-5z" />
 </vector>

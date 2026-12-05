@@ -71,4 +71,6 @@ Vlastní správce souborů pro Android, napsaný od nuly. Bez internetu (oprávn
 - root režim
 
 ## Build
-`./gradlew assembleDebug`. Debug i release se podepisují klíčem `keystore/pekifile.jks`, aby šly buildy z CoGo i z GitHub Actions instalovat přes sebe. Push do `main` spustí workflow, který APK nahraje do Releases jako `PFile-<verze>.apk`.
+`./gradlew assembleDebug`. Bez dalšího nastavení se APK podepíše výchozím debug klíčem.
+
+Oficiální buildy se podepisují klíčem `keystore/pfile.jks`, který je v repu zašifrovaný heslem. Heslo v repu není: GitHub Actions ho berou ze secretu `PFILE_KEYSTORE_PASSWORD`, lokální build ze souboru `keystore/password.txt` (v `.gitignore`). Push do `main` spustí workflow, který APK nahraje do Releases jako `PFile-<verze>.apk`.

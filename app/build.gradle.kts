@@ -11,27 +11,34 @@ android {
         applicationId = "com.pekispace.pfile"
         minSdk = 26
         targetSdk = 34
-        versionCode = 13
-        versionName = "0.13"
+        versionCode = 14
+        versionName = "0.14"
     }
 
-    // Jeden pevný klíč pro CoGo i GitHub Actions, aby šly verze instalovat přes sebe.
+    // Podpisový klíč keystore/pfile.jks je v repu zašifrovaný heslem.
+    // Heslo: GitHub secret PFILE_KEYSTORE_PASSWORD (Actions), lokálně soubor keystore/password.txt (není v gitu).
+    // Bez hesla se debug podepíše výchozím debug klíčem a release zůstane nepodepsaný.
+    val ksPassword: String? = System.getenv("PFILE_KEYSTORE_PASSWORD")?.trim()?.takeIf { it.isNotEmpty() }
+        ?: rootProject.file("keystore/password.txt").takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.isNotEmpty() }
+
     signingConfigs {
-        create("peki") {
-            storeFile = file("../keystore/pekifile.jks")
-            storePassword = "pekifile"
-            keyAlias = "pekifile"
-            keyPassword = "pekifile"
+        if (ksPassword != null) {
+            create("pfile") {
+                storeFile = rootProject.file("keystore/pfile.jks")
+                storePassword = ksPassword
+                keyAlias = "pfile"
+                keyPassword = ksPassword
+            }
         }
     }
 
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName("peki")
+            signingConfigs.findByName("pfile")?.let { signingConfig = it }
         }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("peki")
+            signingConfigs.findByName("pfile")?.let { signingConfig = it }
         }
     }
 
